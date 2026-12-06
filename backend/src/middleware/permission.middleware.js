@@ -97,20 +97,55 @@ export const applyDataScope = (req, res, next) => {
   next();
 };
 
+const parseStartDate = (value) => {
+  if (!value) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+
+const parseEndDate = (value) => {
+  if (!value) return null;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  d.setUTCHours(23, 59, 59, 999);
+  return d;
+};
+
+const isWithinDateRange = (recordDate, dateFrom, dateTo) => {
+  if (!recordDate) return true;
+  const target = new Date(recordDate);
+  if (Number.isNaN(target.getTime())) return true;
+  const from = parseStartDate(dateFrom);
+  const to = parseEndDate(dateTo);
+  return (!from || target >= from) && (!to || target <= to);
+};
+
+// ─── intersectDateFilter ─────────────────────────────────────────────────────
+// Combine a server-enforced dateScope with optional query dateFrom/dateTo so
+// user-supplied bounds can only narrow (never widen) a restricted date window.
+export const intersectDateFilter = (dateScope = {}, dateFrom = null, dateTo = null) => {
+  const scopeRange = dateScope?.createdAt || {};
+  const starts = [parseStartDate(scopeRange.$gte), parseStartDate(dateFrom)].filter(Boolean);
+  const ends = [parseStartDate(scopeRange.$lte), parseEndDate(dateTo)].filter(Boolean);
+
+  const range = {};
+  if (starts.length) range.$gte = new Date(Math.max(...starts.map((d) => d.getTime())));
+  if (ends.length) range.$lte = new Date(Math.min(...ends.map((d) => d.getTime())));
+
+  return Object.keys(range).length ? { createdAt: range } : {};
+};
+
 // ─── applyDateRangeScope ─────────────────────────────────────────────────────
 // For partial_admin with a date restriction window in their permissions.
 export const applyDateRangeScope = (req, res, next) => {
   if (isPartialAdmin(req.user)) {
     const { dateFrom, dateTo } = req.user.permissions ?? {};
-    if (dateFrom || dateTo) {
-      req._dateScope = { createdAt: {} };
-      if (dateFrom) req._dateScope.createdAt.$gte = new Date(dateFrom);
-      if (dateTo)   req._dateScope.createdAt.$lte = new Date(
-        new Date(dateTo).setHours(23, 59, 59, 999)
-      );
-    } else {
-      req._dateScope = {};
-    }
+    const range = {};
+    const from = parseStartDate(dateFrom);
+    const to = parseEndDate(dateTo);
+    if (from) range.$gte = from;
+    if (to) range.$lte = to;
+    req._dateScope = Object.keys(range).length ? { createdAt: range } : {};
   } else {
     req._dateScope = {};
   }
@@ -172,11 +207,7 @@ export const canAccessOrg = (user, org) => {
     const p = user.permissions || {};
     const mods = p.allowedModules || [];
     const typeOk = mods.includes("organisation") || mods.includes(org.centreType);
-    const from = p.dateFrom ? new Date(p.dateFrom) : null;
-    const to = p.dateTo ? new Date(new Date(p.dateTo).setUTCHours(23, 59, 59, 999)) : null;
-    const orgDate = org.createdAt ? new Date(org.createdAt) : null;
-    const dateOk = !orgDate || ((!from || orgDate >= from) && (!to || orgDate <= to));
-    return Boolean(typeOk && dateOk);
+    return Boolean(typeOk && isWithinDateRange(org.createdAt, p.dateFrom, p.dateTo));
   }
 
   return false;
@@ -194,11 +225,7 @@ export const canAccessVolunteer = (user, volunteer) => {
     const p = user.permissions || {};
     const mods = p.allowedModules || [];
     const modOk = mods.includes("volunteer");
-    const from = p.dateFrom ? new Date(p.dateFrom) : null;
-    const to = p.dateTo ? new Date(new Date(p.dateTo).setUTCHours(23, 59, 59, 999)) : null;
-    const volDate = volunteer.createdAt ? new Date(volunteer.createdAt) : null;
-    const dateOk = !volDate || ((!from || volDate >= from) && (!to || volDate <= to));
-    return Boolean(modOk && dateOk);
+    return Boolean(modOk && isWithinDateRange(volunteer.createdAt, p.dateFrom, p.dateTo));
   }
 
   return false;

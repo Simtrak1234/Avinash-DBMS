@@ -123,6 +123,7 @@ router.delete(
 router.get(
   "/upcoming-interactions",
   checkModuleAccess("organisation"),
+  applyDateRangeScope,
   checkActionAccess("view"),
   getUpcomingInteractions,
 );
