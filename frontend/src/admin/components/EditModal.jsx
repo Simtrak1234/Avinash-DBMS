@@ -3,17 +3,25 @@ import { useState, useEffect } from "react";
 import axios from "../../utils/axios.js";
 import toast from "react-hot-toast";
 import { inputCls } from "./ui.jsx";
+import useAuthStore, { roleHelpers } from "../../context/authStore.js";
 
-function ContactsEditor({ contacts, onChange }) {
+function ContactsEditor({ contacts, onChange, hidePhone = false, hideEmail = false }) {
   const update = (i, key, val) => onChange(contacts.map((c, idx) => idx === i ? { ...c, [key]: val } : c));
   const add    = () => contacts.length < 4 && onChange([...contacts, { name: "", designation: "", contactNumber: "", email: "" }]);
   const remove = (i) => onChange(contacts.filter((_, idx) => idx !== i));
+
+  const visibleFields = [
+    { key: "name",          label: "Full Name",   type: "text"  },
+    { key: "designation",   label: "Designation", type: "text"  },
+    !hidePhone && { key: "contactNumber", label: "Phone", type: "tel" },
+    !hideEmail && { key: "email",         label: "Email", type: "email" },
+  ].filter(Boolean);
 
   return (
     <div className="sm:col-span-2 space-y-3">
       <div className="flex items-center justify-between">
         <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Contact Persons</label>
-        {contacts.length < 4 && (
+        {contacts.length < 4 && !hidePhone && !hideEmail && (
           <button type="button" onClick={add}
             className="text-xs text-blue-600 hover:text-blue-700 flex items-center gap-1 transition-colors font-medium">
             <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -38,12 +46,7 @@ function ContactsEditor({ contacts, onChange }) {
             )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {[
-              { key: "name",          label: "Full Name",   type: "text"  },
-              { key: "designation",   label: "Designation", type: "text"  },
-              { key: "contactNumber", label: "Phone",       type: "tel"   },
-              { key: "email",         label: "Email",       type: "email" },
-            ].map((f) => (
+            {visibleFields.map((f) => (
               <div key={f.key} className="space-y-1">
                 <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">{f.label}</label>
                 <input type={f.type} value={c[f.key] || ""} onChange={(e) => update(i, f.key, e.target.value)} className={inputCls(false)} />
@@ -73,6 +76,11 @@ export default function EditModal({ isOpen, onClose, record, category, onSaved }
   const [form,    setForm]    = useState({});
   const [errors,  setErrors]  = useState({});
   const [loading, setLoading] = useState(false);
+
+  const authUser  = useAuthStore((s) => s.user);
+  const hidePhone = roleHelpers.isFieldHidden(authUser, "phone");
+  const hideEmail = roleHelpers.isFieldHidden(authUser, "email");
+  const isHidden  = (key) => roleHelpers.isFieldHidden(authUser, key);
 
   useEffect(() => {
     if (record && category) {
@@ -109,7 +117,7 @@ export default function EditModal({ isOpen, onClose, record, category, onSaved }
   const validate = () => {
     const errs = {};
     category.editFields.forEach((f) => {
-      if (f.type === "section" || f.key === "contacts") return;
+      if (f.type === "section" || f.key === "contacts" || isHidden(f.key)) return;
       if (f.required && (!getVal(f.key) || String(getVal(f.key)).trim() === "")) errs[f.key] = "Required";
     });
     setErrors(errs);
@@ -122,8 +130,16 @@ export default function EditModal({ isOpen, onClose, record, category, onSaved }
     try {
       const payload = {};
       category.editFields.forEach((f) => {
-        if (f.type === "section") return;
-        if (f.key === "contacts") { payload.contacts = form.contacts; return; }
+        if (f.type === "section" || isHidden(f.key)) return;
+        if (f.key === "contacts") {
+          payload.contacts = (Array.isArray(form.contacts) ? form.contacts : []).map((c) => {
+            const copy = { ...c };
+            if (hidePhone) delete copy.contactNumber;
+            if (hideEmail) delete copy.email;
+            return copy;
+          });
+          return;
+        }
         if (f.key.includes(".")) {
           const [parent, child] = f.key.split(".");
           const val = form[f.key];
@@ -142,7 +158,7 @@ export default function EditModal({ isOpen, onClose, record, category, onSaved }
 
   const renderInput = (f) => {
     if (f.key === "contacts")
-      return <ContactsEditor contacts={Array.isArray(form.contacts) ? form.contacts : []} onChange={(v) => set("contacts", v)} />;
+      return <ContactsEditor contacts={Array.isArray(form.contacts) ? form.contacts : []} onChange={(v) => set("contacts", v)} hidePhone={hidePhone} hideEmail={hideEmail} />;
     if (f.type === "select")
       return (
         <select value={getVal(f.key)} onChange={(e) => set(f.key, e.target.value)} className={inputCls(!!errors[f.key]) + " appearance-none"}>
@@ -191,6 +207,7 @@ export default function EditModal({ isOpen, onClose, record, category, onSaved }
         <div className="overflow-y-auto flex-1 px-6 py-5 bg-slate-50/50">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {category.editFields.map((f, idx) => {
+              if (isHidden(f.key)) return null;
               if (f.key === "contacts") {
                 return (
                   <div key="contacts" className="sm:col-span-2">
