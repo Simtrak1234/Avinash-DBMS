@@ -80,7 +80,9 @@ export const createVolunteer = asyncHandler(async (req, res) => {
       follow_up_date:   follow_up_date || null,
       registered_by:    req.user._id,
     });
-    return sendSuccess(res, 201, "Volunteer registered successfully.", { volunteer });
+    const hidden = getHiddenFields(req);
+    const safeVolunteer = stripHiddenFields(volunteer.toObject(), hidden);
+    return sendSuccess(res, 201, "Volunteer registered successfully.", { volunteer: safeVolunteer });
   } catch (err) {
     if (err.code === 11000)             return sendError(res, 409, handleDuplicateKey(err));
     if (err.name === "ValidationError") return sendError(res, 422, Object.values(err.errors).map((e) => e.message).join(" | "));
@@ -198,7 +200,7 @@ export const getAllVolunteers = asyncHandler(async (req, res) => {
 // ── GET /organisations/volunteers/:id ─────────────────────────────────────────
 export const getVolunteerById = asyncHandler(async (req, res) => {
   const volunteer = await Volunteer.findById(req.params.id)
-    .populate("registered_by", "fullName email");
+    .populate("registered_by", "fullName");
   if (!volunteer || !canAccessVolunteer(req.user, volunteer)) return sendError(res, 404, "Volunteer not found.");
 
   const hidden = getHiddenFields(req);
@@ -219,8 +221,13 @@ export const updateVolunteer = asyncHandler(async (req, res) => {
     "city", "district", "state", "area_of_interest",
     "remarks", "status", "follow_up_date",
   ];
+  const hidden = getHiddenFields(req);
   const updates = {};
-  allowed.forEach((f) => { if (req.body[f] !== undefined) updates[f] = req.body[f]; });
+  allowed.forEach((f) => {
+    if (req.body[f] === undefined) return;
+    if (hidden.includes(f)) return;
+    updates[f] = req.body[f];
+  });
 
   try {
     const volunteer = await Volunteer.findByIdAndUpdate(
@@ -229,7 +236,8 @@ export const updateVolunteer = asyncHandler(async (req, res) => {
       { new: true, runValidators: true, context: "query" }
     );
     if (!volunteer) return sendError(res, 404, "Volunteer not found.");
-    return sendSuccess(res, 200, "Volunteer updated successfully.", { volunteer });
+    const safeVolunteer = stripHiddenFields(volunteer.toObject(), hidden);
+    return sendSuccess(res, 200, "Volunteer updated successfully.", { volunteer: safeVolunteer });
   } catch (err) {
     if (err.code === 11000)             return sendError(res, 409, handleDuplicateKey(err));
     if (err.name === "ValidationError") return sendError(res, 422, Object.values(err.errors).map((e) => e.message).join(" | "));

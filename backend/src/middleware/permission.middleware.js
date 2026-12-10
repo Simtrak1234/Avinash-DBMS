@@ -120,23 +120,34 @@ export const applyDateRangeScope = (req, res, next) => {
 // ─── stripHiddenFields ───────────────────────────────────────────────────────
 // Remove fields from records that the user is not allowed to see.
 export const stripHiddenFields = (data, hiddenFields = []) => {
-  if (!hiddenFields || hiddenFields.length === 0) return data;
+  if (!hiddenFields || hiddenFields.length === 0 || !data) return data;
 
   const strip = (obj) => {
     if (!obj || typeof obj !== "object") return obj;
-    const result = { ...obj };
+    const plain = typeof obj.toObject === "function" ? obj.toObject() : obj;
+    const result = { ...plain };
     hiddenFields.forEach((field) => delete result[field]);
 
     // Strip from nested contacts array
     if (Array.isArray(result.contacts)) {
       result.contacts = result.contacts.map((c) => {
-        const contact = { ...c };
+        const contact = typeof c?.toObject === "function" ? c.toObject() : { ...c };
         hiddenFields.forEach((field) => delete contact[field]);
         // contactNumber is the phone alias in contacts
         if (hiddenFields.includes("phone")) delete contact.contactNumber;
         return contact;
       });
     }
+
+    // Strip hidden fields from populated registrant objects if present
+    for (const ownerKey of ["registeredBy", "registered_by"]) {
+      if (result[ownerKey] && typeof result[ownerKey] === "object" && !result[ownerKey]._bsontype) {
+        const owner = { ...result[ownerKey] };
+        hiddenFields.forEach((field) => delete owner[field]);
+        result[ownerKey] = owner;
+      }
+    }
+
     return result;
   };
 
