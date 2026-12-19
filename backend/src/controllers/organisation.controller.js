@@ -141,8 +141,9 @@ export const getAllVolunteers = asyncHandler(async (req, res) => {
   }
 
   let searchOr = null;
-  if (search && search.trim()) {
-    const regex = { $regex: search.trim(), $options: "i" };
+  if (typeof search === "string" && search.trim()) {
+    const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = { $regex: escaped, $options: "i" };
     searchOr = [
       { name:             regex },
       { email:            regex },
