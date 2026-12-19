@@ -41,12 +41,15 @@ const handleDuplicateKey = (err) => {
 const bulkInsert = async (Model, records) => {
   try {
     const result = await Model.insertMany(records, { ordered: false });
-    return { inserted: result.length, failed: 0 };
+    return { inserted: result.length, failed: 0, errors: [] };
   } catch (err) {
-    if (err.name === "BulkWriteError") {
-      const inserted = err.result?.nInserted ?? 0;
-      const failed   = records.length - inserted;
-      return { inserted, failed };
+    if (err.name === "MongoBulkWriteError" || err.name === "BulkWriteError" || Array.isArray(err.writeErrors)) {
+      const inserted = err.insertedCount ?? err.result?.insertedCount ?? err.result?.nInserted ?? 0;
+      const errors = (err.writeErrors || []).map((e) => ({
+        index: e.index,
+        message: String(e.errmsg || e.message || "Insert failed").slice(0, 120),
+      }));
+      return { inserted, failed: records.length - inserted, errors };
     }
     throw err;
   }
@@ -97,25 +100,34 @@ export const bulkCreateVolunteers = asyncHandler(async (req, res) => {
   if (records.length > BULK_LIMIT)
     return sendError(res, 422, `Batch size exceeds the maximum limit of ${BULK_LIMIT} records.`);
 
-  const sanitised = records.map((r) => ({
-    name:             r.name?.trim(),
-    volunteer_type:   "Individual Volunteer",
-    phone:            r.phone?.trim(),
-    email:            r.email?.toLowerCase().trim(),
-    website:          r.website?.trim() || "NA",
-    address:          r.address?.trim() || null,
-    city:             r.city?.trim(),
-    district:         r.district?.trim() || "",
-    state:            r.state?.trim(),
-    area_of_interest: r.area_of_interest,
-    remarks:          r.remarks?.trim() || null,
-    status:           r.status || "Active",
-    follow_up_date:   r.follow_up_date || null,
-    registered_by:    req.user._id,
-  }));
+  const s = (v) => (typeof v === "string" ? v.trim() : "");
+  const sanitised = records.map((r) => {
+    const row = r && typeof r === "object" ? r : {};
+    return {
+      name:             s(row.name),
+      volunteer_type:   "Individual Volunteer",
+      phone:            s(row.phone),
+      email:            s(row.email).toLowerCase(),
+      website:          s(row.website) || "NA",
+      address:          s(row.address) || null,
+      city:             s(row.city),
+      district:         s(row.district),
+      state:            s(row.state),
+      area_of_interest: row.area_of_interest,
+      remarks:          s(row.remarks) || null,
+      status:           row.status || "Active",
+      follow_up_date:   row.follow_up_date || null,
+      registered_by:    req.user._id,
+    };
+  });
 
-  const { inserted, failed } = await bulkInsert(Volunteer, sanitised);
-  return sendSuccess(res, 201, "Bulk import completed.", { inserted, failed, total: records.length });
+  const { inserted, failed, errors } = await bulkInsert(Volunteer, sanitised);
+  return sendSuccess(res, 201, "Bulk import completed.", {
+    inserted,
+    failed,
+    total: records.length,
+    errors,
+  });
 });
 
 // ── GET /organisations/volunteers ─────────────────────────────────────────────
