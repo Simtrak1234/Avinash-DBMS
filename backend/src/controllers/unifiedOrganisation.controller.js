@@ -746,9 +746,9 @@ export const getAllOrganisations = asyncHandler(async (req, res) => {
   }
 
   let searchOr = null;
-  if (search?.trim()) {
-    const regex     = { $regex: search.trim(), $options: "i" };
-    const searchStr = search.trim();
+  if (typeof search === "string" && search.trim()) {
+    const escaped = escapeRegex(search.trim());
+    const regex   = { $regex: escaped, $options: "i" };
     searchOr = [
       { centreName:               regex },
       { centreType:               regex },
@@ -760,7 +760,7 @@ export const getAllOrganisations = asyncHandler(async (req, res) => {
       { "contacts.name":          regex },
       { "contacts.email":         regex },
       { "contacts.contactNumber": regex },
-      { pincode: { $regex: searchStr, $options: "i" } },
+      { pincode:                  regex },
     ];
   }
 
