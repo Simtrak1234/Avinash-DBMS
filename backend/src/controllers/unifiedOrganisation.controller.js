@@ -32,7 +32,7 @@ const LEGACY_STATUS_MAP   = { Active: "Complete", Inactive: "Basic" };
 
 const buildSort = (sortField = "createdAt", sortDir = "desc") => {
   const field = SORT_WHITELIST.has(sortField) ? sortField : "createdAt";
-  return { [field]: sortDir === "asc" ? 1 : -1 };
+  return { [field]: sortDir === "asc" ? 1 : -1, _id: 1 };
 };
 
 const normaliseWebsite = (v) => {
@@ -764,14 +764,16 @@ export const getAllOrganisations = asyncHandler(async (req, res) => {
     ];
   }
 
-  const query = buildQuery(dataScope, dateScope, searchOr, extraFilters);
-  const skip  = (parseInt(page) - 1) * parseInt(limit);
+  const query     = buildQuery(dataScope, dateScope, searchOr, extraFilters);
+  const safePage  = Math.max(1, parseInt(page, 10) || 1);
+  const safeLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 12));
+  const skip      = (safePage - 1) * safeLimit;
 
   const [organisations, total] = await Promise.all([
     Organisation.find(query)
       .sort(buildSort(sortField, sortDir))
       .skip(skip)
-      .limit(parseInt(limit))
+      .limit(safeLimit)
       .lean({ virtuals: true }),
     Organisation.countDocuments(query),
   ]);
@@ -782,8 +784,8 @@ export const getAllOrganisations = asyncHandler(async (req, res) => {
   return sendSuccess(res, 200, "Organisations retrieved successfully.", {
     organisations: safeOrgs,
     total,
-    page:  parseInt(page),
-    pages: Math.ceil(total / parseInt(limit)),
+    page:  safePage,
+    pages: Math.ceil(total / safeLimit),
   });
 });
 
