@@ -21,7 +21,7 @@ const SORT_WHITELIST = new Set([
 
 const buildSort = (sortField = "createdAt", sortDir = "desc") => {
   const field = SORT_WHITELIST.has(sortField) ? sortField : "createdAt";
-  return { [field]: sortDir === "asc" ? 1 : -1 };
+  return { [field]: sortDir === "asc" ? 1 : -1, _id: 1 };
 };
 
 const buildDateFilter = (dateFrom, dateTo) => {
@@ -174,12 +174,14 @@ export const getAllVolunteers = asyncHandler(async (req, res) => {
   if (district)         query.district         = district;
   if (area_of_interest) query.area_of_interest = area_of_interest;
 
-  const skip = (parseInt(page) - 1) * parseInt(limit);
+  const safePage  = Math.max(1, parseInt(page, 10) || 1);
+  const safeLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 12));
+  const skip      = (safePage - 1) * safeLimit;
   const [volunteers, total] = await Promise.all([
     Volunteer.find(query)
       .sort(buildSort(sortField, sortDir))
       .skip(skip)
-      .limit(parseInt(limit))
+      .limit(safeLimit)
       .lean(),
     Volunteer.countDocuments(query),
   ]);
@@ -190,8 +192,8 @@ export const getAllVolunteers = asyncHandler(async (req, res) => {
   return sendSuccess(res, 200, "Volunteers retrieved successfully.", {
     volunteers: safeVolunteers,
     total,
-    page:  parseInt(page),
-    pages: Math.ceil(total / parseInt(limit)),
+    page:  safePage,
+    pages: Math.ceil(total / safeLimit),
   });
 });
 
