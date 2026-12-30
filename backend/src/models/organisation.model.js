@@ -216,9 +216,7 @@ function normaliseData(data) {
   if (data.pincode) {
     data.pincode = String(data.pincode)
       .trim()
-      .replace(/\.0+$/, "")
-      .replace(/\D/g, "")
-      .slice(0, 6);
+      .replace(/\.0+$/, "");
   }
   if (data.website && !/^https?:\/\//i.test(data.website)) {
     data.website = `https://${data.website}`;
