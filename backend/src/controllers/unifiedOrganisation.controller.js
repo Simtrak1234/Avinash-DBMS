@@ -41,7 +41,7 @@ const LEGACY_STATUS_MAP   = { Active: "Complete", Inactive: "Basic" };
 
 const buildSort = (sortField = "createdAt", sortDir = "desc") => {
   const field = SORT_WHITELIST.has(sortField) ? sortField : "createdAt";
-  return { [field]: sortDir === "asc" ? 1 : -1 };
+  return { [field]: sortDir === "asc" ? 1 : -1, _id: 1 };
 };
 
 const normaliseWebsite = (v) => {
@@ -136,9 +136,17 @@ export const createOrganisation = asyncHandler(async (req, res) => {
     contacts, onboardedBy, ninAin, interaction,
   } = req.body;
 
+  const cleanCentreType  = str(centreType);
+  const cleanCentreName  = str(centreName);
+  const cleanAddress     = str(address);
+  const cleanCity        = str(city);
+  const cleanDistrict    = str(district);
+  const cleanState       = str(state);
+  const cleanOnboardedBy = str(onboardedBy);
+
   if (
-    !centreType || !centreName || !address || !city ||
-    !district   || !state     || !pincode || !contacts || !onboardedBy || !interaction
+    !cleanCentreType || !cleanCentreName || !cleanAddress || !cleanCity ||
+    !cleanDistrict   || !cleanState      || !pincode      || !contacts || !cleanOnboardedBy || !interaction
   ) {
     return sendError(
       res, 422,
@@ -179,7 +187,6 @@ export const createOrganisation = asyncHandler(async (req, res) => {
       return sendError(res, 422, "Please provide a valid website URL (e.g. https://example.com).");
     }
   }
-
   const contactEmails = contacts.map((c) => str(c.email).toLowerCase()).filter(Boolean);
   if (contactEmails.length !== new Set(contactEmails).size) {
     return sendError(res, 422, "Duplicate email addresses found in contacts. Each contact must have a unique email.");
@@ -244,13 +251,15 @@ export const createOrganisation = asyncHandler(async (req, res) => {
         };
       }),
       interactions: [buildInteractionFromBody(interaction)],
-      onboardedBy:  String(onboardedBy).trim(),
-      ninAin:       ninAin?.trim() || undefined,
+      onboardedBy:  cleanOnboardedBy,
+      ninAin:       str(ninAin) || undefined,
       registeredBy: req.user._id,
       status:       normaliseDataStatus(req.body.status),
     });
 
-    return sendSuccess(res, 201, "Organisation registered successfully.", { organisation });
+    const hidden = getHiddenFields(req);
+    const safeOrg = stripHiddenFields(organisation.toObject(), hidden);
+    return sendSuccess(res, 201, "Organisation registered successfully.", { organisation: safeOrg });
   } catch (err) {
     if (err.code === 11000)
       return sendError(res, 409, "A record with this information already exists.");
@@ -683,9 +692,11 @@ export const mergeOrganisations = asyncHandler(async (req, res) => {
 
   if (Object.keys(setOps).length > 0) updateOps.$set = setOps;
 
+  const hidden = getHiddenFields(req);
+
   if (Object.keys(updateOps).length === 0) {
     return sendSuccess(res, 200, "No new data to merge — existing record is already up to date.", {
-      organisation: org,
+      organisation: stripHiddenFields(org.toObject(), hidden),
       newContacts: 0,
       newInteractions: 0,
     });
@@ -706,7 +717,7 @@ export const mergeOrganisations = asyncHandler(async (req, res) => {
   if (!updated) return sendError(res, 404, "Organisation not found after update.");
 
   return sendSuccess(res, 200, "Records merged successfully.", {
-    organisation:    updated,
+    organisation:    stripHiddenFields(updated.toObject(), hidden),
     newContacts:     newContacts.length,
     newInteractions: rawInteraction ? 1 : 0,
   });
@@ -795,9 +806,9 @@ export const getAllOrganisations = asyncHandler(async (req, res) => {
   }
 
   let searchOr = null;
-  if (search?.trim()) {
-    const regex     = { $regex: search.trim(), $options: "i" };
-    const searchStr = search.trim();
+  if (typeof search === "string" && search.trim()) {
+    const escaped = escapeRegex(search.trim());
+    const regex   = { $regex: escaped, $options: "i" };
     searchOr = [
       { centreName:               regex },
       { centreType:               regex },
@@ -809,18 +820,20 @@ export const getAllOrganisations = asyncHandler(async (req, res) => {
       { "contacts.name":          regex },
       { "contacts.email":         regex },
       { "contacts.contactNumber": regex },
-      { pincode: { $regex: searchStr, $options: "i" } },
+      { pincode:                  regex },
     ];
   }
 
-  const query = buildQuery(dataScope, dateScope, searchOr, extraFilters);
-  const skip  = (parseInt(page) - 1) * parseInt(limit);
+  const query     = buildQuery(dataScope, dateScope, searchOr, extraFilters);
+  const safePage  = Math.max(1, parseInt(page, 10) || 1);
+  const safeLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 12));
+  const skip      = (safePage - 1) * safeLimit;
 
   const [organisations, total] = await Promise.all([
     Organisation.find(query)
       .sort(buildSort(sortField, sortDir))
       .skip(skip)
-      .limit(parseInt(limit))
+      .limit(safeLimit)
       .lean({ virtuals: true }),
     Organisation.countDocuments(query),
   ]);
@@ -831,8 +844,8 @@ export const getAllOrganisations = asyncHandler(async (req, res) => {
   return sendSuccess(res, 200, "Organisations retrieved successfully.", {
     organisations: safeOrgs,
     total,
-    page:  parseInt(page),
-    pages: Math.ceil(total / parseInt(limit)),
+    page:  safePage,
+    pages: Math.ceil(total / safeLimit),
   });
 });
 
@@ -842,7 +855,7 @@ export const getAllOrganisations = asyncHandler(async (req, res) => {
 
 export const getOrganisationById = asyncHandler(async (req, res) => {
   const organisation = await Organisation.findById(req.params.id)
-    .populate("registeredBy", "fullName email");
+    .populate("registeredBy", "fullName");
 
   if (!organisation || !canAccessOrg(req.user, organisation)) {
     return sendError(res, 404, "Organisation not found.");
@@ -900,6 +913,18 @@ export const updateOrganisation = asyncHandler(async (req, res) => {
     if (!Array.isArray(updates.contacts) || !updates.contacts.every((c) => c && typeof c === "object")) {
       return sendError(res, 422, "Contacts must be an array of objects.");
     }
+    const hidden = getHiddenFields(req);
+    if (hidden.includes("email") || hidden.includes("phone")) {
+      updates.contacts = updates.contacts.map((c) => {
+        const old = c._id && existing.contacts?.id ? existing.contacts.id(c._id) : null;
+        if (!old) return c;
+        return {
+          ...c,
+          email:         hidden.includes("email") ? old.email         : c.email,
+          contactNumber: hidden.includes("phone") ? old.contactNumber : c.contactNumber,
+        };
+      });
+    }
     for (let i = 0; i < updates.contacts.length; i++) {
       const rawEmail = str(updates.contacts[i].email).toLowerCase();
       if (!validator.isEmail(rawEmail)) {
@@ -927,7 +952,6 @@ export const updateOrganisation = asyncHandler(async (req, res) => {
     if (!organisation || !canAccessOrg(req.user, organisation)) {
       return sendError(res, 404, "Organisation not found.");
     }
-    const hidden = getHiddenFields(req);
     const safeOrg = stripHiddenFields(organisation.toObject(), hidden);
     return sendSuccess(res, 200, "Organisation updated successfully.", { organisation: safeOrg });
   } catch (err) {

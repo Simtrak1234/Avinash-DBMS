@@ -1,7 +1,7 @@
 // controllers/userManagement.controller.js
 // ─── Full Admin: manage users and their permissions ───────────────────────────
 import User from "../models/user.model.js";
-import { asyncHandler, sendSuccess, sendError } from "../utils/response.utils.js";
+import { asyncHandler, sendSuccess, sendError, str } from "../utils/response.utils.js";
 
 const ALLOWED_ROLES = ["full_admin", "partial_admin", "data_entry", "user"];
 const ALLOWED_ACTIONS = ["view", "add", "edit", "delete"];
@@ -61,7 +61,12 @@ export const getAllUsers = asyncHandler(async (req, res) => {
 
 // ── POST /api/v1/users — Create a managed user ────────────────────────────────
 export const createManagedUser = asyncHandler(async (req, res) => {
-  const { fullName, email, phone, password, ninAinNumber, role, permissions } = req.body;
+  const fullName     = str(req.body.fullName);
+  const email        = str(req.body.email).toLowerCase();
+  const phone        = str(req.body.phone);
+  const password     = typeof req.body.password === "string" ? req.body.password : "";
+  const ninAinNumber = str(req.body.ninAinNumber);
+  const { role, permissions } = req.body;
 
   if (!fullName || !email || !phone || !password || !ninAinNumber) {
     return sendError(res, 422, "All fields are required: fullName, email, phone, password, ninAinNumber.");
@@ -74,17 +79,17 @@ export const createManagedUser = asyncHandler(async (req, res) => {
     return sendError(res, 403, "Only a full admin can create another full admin.");
   }
 
-  const existing = await User.findOne({ $or: [{ email: email.toLowerCase() }, { phone }] });
+  const existing = await User.findOne({ $or: [{ email }, { phone }] });
   if (existing) {
     return sendError(res, 409, "A user with this email or phone already exists.");
   }
 
   const user = await User.create({
-    fullName:     fullName.trim(),
-    email:        email.toLowerCase().trim(),
-    phone:        phone.trim(),
+    fullName,
+    email,
+    phone,
     password,
-    ninAinNumber: ninAinNumber.trim(),
+    ninAinNumber,
     role:         assignedRole,
     permissions:  sanitisePermissions(permissions),
   });

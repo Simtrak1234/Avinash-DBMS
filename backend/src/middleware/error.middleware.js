@@ -17,11 +17,14 @@ const errorHandler = (err, req, res, next) => {
   }
 
   // Mongoose Duplicate Key Error
-  if (err.code === 11000) {
+  if (err.code === 11000 && err.keyValue) {
     statusCode = 409;
     const field = Object.keys(err.keyValue)[0];
     const value = err.keyValue[field];
     message = `An account with this ${field} (${value}) already exists.`;
+  } else if (err.code === 11000) {
+    statusCode = 409;
+    message = "A record with this duplicate value already exists.";
   }
 
   // Mongoose Cast Error (invalid ObjectId)

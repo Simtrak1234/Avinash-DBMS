@@ -13,7 +13,7 @@ import {
   welcomeTemplate,
   passwordChangedTemplate,
 } from "../utils/email.utils.js";
-import { asyncHandler, sendSuccess, sendError } from "../utils/response.utils.js";
+import { asyncHandler, sendSuccess, sendError, str } from "../utils/response.utils.js";
 import {
   uploadToCloudinary,
   deleteFromCloudinary,
@@ -48,25 +48,24 @@ const sendTokenResponse = async (user, statusCode, res, message) => {
 
 // ─── SIGNUP ───────────────────────────────────────────────────────────────────
 export const signup = asyncHandler(async (req, res) => {
-  const { fullName, email, phone, password, ninAinNumber } = req.body;
+  const fullName     = str(req.body.fullName);
+  const email        = str(req.body.email).toLowerCase();
+  const phone        = str(req.body.phone);
+  const password     = typeof req.body.password === "string" ? req.body.password : "";
+  const ninAinNumber = str(req.body.ninAinNumber);
 
   // Validate required fields
   if (!fullName || !email || !phone || !password || !ninAinNumber) {
     return sendError(res, 422, "All fields are required: fullName, email, phone, password, ninAinNumber");
   }
 
-  // Validate NIN / AIN number (basic non-empty string check)
-  if (!ninAinNumber.trim()) {
-    return sendError(res, 422, "Please provide a valid NIN / AIN number.");
-  }
-
   // Check if user already exists
   const existingUser = await User.findOne({
-    $or: [{ email: email.toLowerCase() }, { phone }],
+    $or: [{ email }, { phone }],
   });
 
   if (existingUser) {
-    if (existingUser.email === email.toLowerCase()) {
+    if (existingUser.email === email) {
       return sendError(res, 409, "An account with this email already exists.");
     }
     return sendError(res, 409, "An account with this phone number already exists.");
@@ -86,11 +85,11 @@ export const signup = asyncHandler(async (req, res) => {
 
   // Create user (role defaults to 'user' internally)
   const user = await User.create({
-    fullName: fullName.trim(),
-    email: email.toLowerCase().trim(),
-    phone: phone.trim(),
+    fullName,
+    email,
+    phone,
     password,
-    ninAinNumber: ninAinNumber.trim(),
+    ninAinNumber,
     profileImage,
     role: "user", // Always user — never from request body
   });
@@ -107,7 +106,9 @@ export const signup = asyncHandler(async (req, res) => {
 
 // ─── LOGIN ────────────────────────────────────────────────────────────────────
 export const login = asyncHandler(async (req, res) => {
-  const { identifier, password, loginMethod } = req.body;
+  const identifier  = str(req.body.identifier);
+  const password    = typeof req.body.password === "string" ? req.body.password : "";
+  const loginMethod = req.body.loginMethod;
   // loginMethod: 'email' | 'phone'
 
   if (!identifier || !password) {
