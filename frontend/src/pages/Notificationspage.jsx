@@ -271,8 +271,17 @@ function RescheduleModal({ item, onConfirm, onCancel, loading }) {
 
   if (!item) return null;
 
+  const todayStr = new Date().toISOString().split("T")[0];
+  const maxFutureStr = (() => {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() + 5);
+    return d.toISOString().split("T")[0];
+  })();
+
   const handleConfirm = () => {
     if (!date) { setError("Please pick a date."); return; }
+    if (date < todayStr) { setError("Planned date cannot be in the past."); return; }
+    if (date > maxFutureStr) { setError("Planned date cannot be more than 5 years in the future."); return; }
     if (!mode) { setError("Please select a mode."); return; }
     setError("");
     onConfirm({ nextInteractionDate: date, interactionMode: mode, nextNotes: notes.trim() });
@@ -322,7 +331,8 @@ function RescheduleModal({ item, onConfirm, onCancel, loading }) {
           <input
             type="date"
             value={date}
-            min={new Date().toISOString().split("T")[0]}
+            min={todayStr}
+            max={maxFutureStr}
             onChange={(e) => setDate(e.target.value)}
             style={{
               width: "100%", background: "#f5f9ff", border: "1px solid #cce0f5",

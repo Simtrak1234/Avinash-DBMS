@@ -69,11 +69,26 @@ export default function AddInteractionModal({ isOpen, onClose, record, category,
     setErrors((p) => ({ ...p, [key]: "" }));
   };
 
+  const getTodayStr = () => new Date().toISOString().split("T")[0];
+  const getMaxFutureStr = () => {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() + 5);
+    return d.toISOString().split("T")[0];
+  };
+
   const validate = () => {
     const errs = {};
+    const todayStr = getTodayStr();
+    const maxFutureStr = getMaxFutureStr();
     if (!form.interactionBy.trim())   errs.interactionBy   = "Required";
     if (!form.interactedWith.trim())  errs.interactedWith  = "Required";
     if (!form.interactionDate)        errs.interactionDate = "Required";
+    else if (form.interactionDate < "2000-01-01") errs.interactionDate = "Cannot be before 2000-01-01";
+    else if (form.interactionDate > todayStr)     errs.interactionDate = "Cannot be a future date";
+    if (form.nextInteractionDate) {
+      if (form.nextInteractionDate < todayStr)          errs.nextInteractionDate = "Cannot be in the past";
+      else if (form.nextInteractionDate > maxFutureStr) errs.nextInteractionDate = "Cannot be more than 5 years ahead";
+    }
     if (!form.interactionMode)        errs.interactionMode = "Required";
     setErrors(errs);
     return Object.keys(errs).length === 0;
@@ -236,7 +251,8 @@ export default function AddInteractionModal({ isOpen, onClose, record, category,
                   type="date"
                   value={form.interactionDate}
                   onChange={(e) => set("interactionDate", e.target.value)}
-                  max={new Date().toISOString().split("T")[0]}
+                  min="2000-01-01"
+                  max={getTodayStr()}
                   className={inputCls(!!errors.interactionDate) + " [color-scheme:light]"}
                 />
                 {errors.interactionDate && <p className="text-red-500 text-xs">{errors.interactionDate}</p>}
@@ -315,9 +331,11 @@ export default function AddInteractionModal({ isOpen, onClose, record, category,
                   type="date"
                   value={form.nextInteractionDate}
                   onChange={(e) => set("nextInteractionDate", e.target.value)}
-                  min={new Date().toISOString().split("T")[0]}
-                  className={inputCls(false) + " [color-scheme:light]"}
+                  min={getTodayStr()}
+                  max={getMaxFutureStr()}
+                  className={inputCls(!!errors.nextInteractionDate) + " [color-scheme:light]"}
                 />
+                {errors.nextInteractionDate && <p className="text-red-500 text-xs">{errors.nextInteractionDate}</p>}
               </div>
 
               {/* Interaction Mode */}
