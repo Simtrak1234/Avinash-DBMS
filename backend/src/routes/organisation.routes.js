@@ -7,6 +7,7 @@ import {
   checkActionAccess,
   applyDataScope,
   applyDateRangeScope,
+  requireNotificationAccess,
 } from "../middleware/permission.middleware.js";
 
 // ── Unified Organisation controller (centres + interactions + duplicate check) ─
@@ -123,6 +124,7 @@ router.delete(
 router.get(
   "/upcoming-interactions",
   checkModuleAccess("organisation"),
+  requireNotificationAccess,
   checkActionAccess("view"),
   getUpcomingInteractions,
 );
