@@ -526,15 +526,6 @@ export const addInteraction = asyncHandler(async (req, res) => {
   const org = await Organisation.findById(id);
   if (!org || !canAccessOrg(req.user, org)) return sendError(res, 404, "Organisation not found.");
 
-  // Clear nextInteractionDate + nextNotes from every existing interaction in-memory.
-  // MongoDB rejects $push and $unset on the same path ("interactions" vs "interactions.N.x")
-  // in a single update, so we mutate the doc in memory and call save() once — atomic
-  // at the document level with no path conflict.
-  org.interactions.forEach((entry) => {
-    if (entry.nextInteractionDate) entry.nextInteractionDate = undefined;
-    if (entry.nextNotes)           entry.nextNotes           = undefined;
-  });
-
   org.interactions.push(buildInteractionFromBody(req.body));
   org.markModified("interactions");
 
