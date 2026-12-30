@@ -8,6 +8,7 @@ import {
   verifyOwnRecord,
   canAccessVolunteer,
   canAccessOrg,
+  intersectDateFilter,
 } from "../middleware/permission.middleware.js";
 
 const BULK_LIMIT = 500;
@@ -21,15 +22,7 @@ const SORT_WHITELIST = new Set([
 
 const buildSort = (sortField = "createdAt", sortDir = "desc") => {
   const field = SORT_WHITELIST.has(sortField) ? sortField : "createdAt";
-  return { [field]: sortDir === "asc" ? 1 : -1 };
-};
-
-const buildDateFilter = (dateFrom, dateTo) => {
-  if (!dateFrom && !dateTo) return {};
-  const filter = { createdAt: {} };
-  if (dateFrom) filter.createdAt.$gte = new Date(dateFrom);
-  if (dateTo)   filter.createdAt.$lte = new Date(new Date(dateTo).setHours(23, 59, 59, 999));
-  return filter;
+  return { [field]: sortDir === "asc" ? 1 : -1, _id: 1 };
 };
 
 const handleDuplicateKey = (err) => {
@@ -41,12 +34,15 @@ const handleDuplicateKey = (err) => {
 const bulkInsert = async (Model, records) => {
   try {
     const result = await Model.insertMany(records, { ordered: false });
-    return { inserted: result.length, failed: 0 };
+    return { inserted: result.length, failed: 0, errors: [] };
   } catch (err) {
-    if (err.name === "BulkWriteError") {
-      const inserted = err.result?.nInserted ?? 0;
-      const failed   = records.length - inserted;
-      return { inserted, failed };
+    if (err.name === "MongoBulkWriteError" || err.name === "BulkWriteError" || Array.isArray(err.writeErrors)) {
+      const inserted = err.insertedCount ?? err.result?.insertedCount ?? err.result?.nInserted ?? 0;
+      const errors = (err.writeErrors || []).map((e) => ({
+        index: e.index,
+        message: String(e.errmsg || e.message || "Insert failed").slice(0, 120),
+      }));
+      return { inserted, failed: records.length - inserted, errors };
     }
     throw err;
   }
@@ -80,7 +76,9 @@ export const createVolunteer = asyncHandler(async (req, res) => {
       follow_up_date:   follow_up_date || null,
       registered_by:    req.user._id,
     });
-    return sendSuccess(res, 201, "Volunteer registered successfully.", { volunteer });
+    const hidden = getHiddenFields(req);
+    const safeVolunteer = stripHiddenFields(volunteer.toObject(), hidden);
+    return sendSuccess(res, 201, "Volunteer registered successfully.", { volunteer: safeVolunteer });
   } catch (err) {
     if (err.code === 11000)             return sendError(res, 409, handleDuplicateKey(err));
     if (err.name === "ValidationError") return sendError(res, 422, Object.values(err.errors).map((e) => e.message).join(" | "));
@@ -97,25 +95,34 @@ export const bulkCreateVolunteers = asyncHandler(async (req, res) => {
   if (records.length > BULK_LIMIT)
     return sendError(res, 422, `Batch size exceeds the maximum limit of ${BULK_LIMIT} records.`);
 
-  const sanitised = records.map((r) => ({
-    name:             r.name?.trim(),
-    volunteer_type:   "Individual Volunteer",
-    phone:            r.phone?.trim(),
-    email:            r.email?.toLowerCase().trim(),
-    website:          r.website?.trim() || "NA",
-    address:          r.address?.trim() || null,
-    city:             r.city?.trim(),
-    district:         r.district?.trim() || "",
-    state:            r.state?.trim(),
-    area_of_interest: r.area_of_interest,
-    remarks:          r.remarks?.trim() || null,
-    status:           r.status || "Active",
-    follow_up_date:   r.follow_up_date || null,
-    registered_by:    req.user._id,
-  }));
+  const s = (v) => (typeof v === "string" ? v.trim() : "");
+  const sanitised = records.map((r) => {
+    const row = r && typeof r === "object" ? r : {};
+    return {
+      name:             s(row.name),
+      volunteer_type:   "Individual Volunteer",
+      phone:            s(row.phone),
+      email:            s(row.email).toLowerCase(),
+      website:          s(row.website) || "NA",
+      address:          s(row.address) || null,
+      city:             s(row.city),
+      district:         s(row.district),
+      state:            s(row.state),
+      area_of_interest: row.area_of_interest,
+      remarks:          s(row.remarks) || null,
+      status:           row.status || "Active",
+      follow_up_date:   row.follow_up_date || null,
+      registered_by:    req.user._id,
+    };
+  });
 
-  const { inserted, failed } = await bulkInsert(Volunteer, sanitised);
-  return sendSuccess(res, 201, "Bulk import completed.", { inserted, failed, total: records.length });
+  const { inserted, failed, errors } = await bulkInsert(Volunteer, sanitised);
+  return sendSuccess(res, 201, "Bulk import completed.", {
+    inserted,
+    failed,
+    total: records.length,
+    errors,
+  });
 });
 
 // ── GET /organisations/volunteers ─────────────────────────────────────────────
@@ -130,9 +137,7 @@ export const getAllVolunteers = asyncHandler(async (req, res) => {
   const dataScope = req._dataScope || {};
   const dateScope = req._dateScope || {};
 
-  const dateFilter = (dateFrom || dateTo)
-    ? buildDateFilter(dateFrom, dateTo)
-    : dateScope;
+  const dateFilter = intersectDateFilter(dateScope, dateFrom, dateTo);
 
   let query = { ...dateFilter };
 
@@ -141,8 +146,9 @@ export const getAllVolunteers = asyncHandler(async (req, res) => {
   }
 
   let searchOr = null;
-  if (search && search.trim()) {
-    const regex = { $regex: search.trim(), $options: "i" };
+  if (typeof search === "string" && search.trim()) {
+    const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = { $regex: escaped, $options: "i" };
     searchOr = [
       { name:             regex },
       { email:            regex },
@@ -174,12 +180,14 @@ export const getAllVolunteers = asyncHandler(async (req, res) => {
   if (district)         query.district         = district;
   if (area_of_interest) query.area_of_interest = area_of_interest;
 
-  const skip = (parseInt(page) - 1) * parseInt(limit);
+  const safePage  = Math.max(1, parseInt(page, 10) || 1);
+  const safeLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 12));
+  const skip      = (safePage - 1) * safeLimit;
   const [volunteers, total] = await Promise.all([
     Volunteer.find(query)
       .sort(buildSort(sortField, sortDir))
       .skip(skip)
-      .limit(parseInt(limit))
+      .limit(safeLimit)
       .lean(),
     Volunteer.countDocuments(query),
   ]);
@@ -190,15 +198,15 @@ export const getAllVolunteers = asyncHandler(async (req, res) => {
   return sendSuccess(res, 200, "Volunteers retrieved successfully.", {
     volunteers: safeVolunteers,
     total,
-    page:  parseInt(page),
-    pages: Math.ceil(total / parseInt(limit)),
+    page:  safePage,
+    pages: Math.ceil(total / safeLimit),
   });
 });
 
 // ── GET /organisations/volunteers/:id ─────────────────────────────────────────
 export const getVolunteerById = asyncHandler(async (req, res) => {
   const volunteer = await Volunteer.findById(req.params.id)
-    .populate("registered_by", "fullName email");
+    .populate("registered_by", "fullName");
   if (!volunteer || !canAccessVolunteer(req.user, volunteer)) return sendError(res, 404, "Volunteer not found.");
 
   const hidden = getHiddenFields(req);
@@ -219,8 +227,13 @@ export const updateVolunteer = asyncHandler(async (req, res) => {
     "city", "district", "state", "area_of_interest",
     "remarks", "status", "follow_up_date",
   ];
+  const hidden = getHiddenFields(req);
   const updates = {};
-  allowed.forEach((f) => { if (req.body[f] !== undefined) updates[f] = req.body[f]; });
+  allowed.forEach((f) => {
+    if (req.body[f] === undefined) return;
+    if (hidden.includes(f)) return;
+    updates[f] = req.body[f];
+  });
 
   try {
     const volunteer = await Volunteer.findByIdAndUpdate(
@@ -229,7 +242,8 @@ export const updateVolunteer = asyncHandler(async (req, res) => {
       { new: true, runValidators: true, context: "query" }
     );
     if (!volunteer) return sendError(res, 404, "Volunteer not found.");
-    return sendSuccess(res, 200, "Volunteer updated successfully.", { volunteer });
+    const safeVolunteer = stripHiddenFields(volunteer.toObject(), hidden);
+    return sendSuccess(res, 200, "Volunteer updated successfully.", { volunteer: safeVolunteer });
   } catch (err) {
     if (err.code === 11000)             return sendError(res, 409, handleDuplicateKey(err));
     if (err.name === "ValidationError") return sendError(res, 422, Object.values(err.errors).map((e) => e.message).join(" | "));
@@ -284,6 +298,10 @@ export const getUpcomingInteractions = asyncHandler(async (req, res) => {
     if (ctMods.length > 0 && !mods.includes("organisation")) {
       query.centreType = { $in: ctMods };
     }
+  }
+
+  if (req._dateScope?.createdAt) {
+    query.createdAt = req._dateScope.createdAt;
   }
 
   const orgs = await Organisation.find(query)

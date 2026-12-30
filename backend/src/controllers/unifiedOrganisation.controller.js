@@ -1,7 +1,7 @@
 // controllers/unifiedOrganisation.controller.js
 import Volunteer    from "../models/volunteer.model.js";
 import Organisation from "../models/organisation.model.js";
-import { asyncHandler, sendSuccess, sendError, validateInteractionDates } from "../utils/response.utils.js";
+import { asyncHandler, sendSuccess, sendError, str } from "../utils/response.utils.js";
 import {
   getHiddenFields,
   stripHiddenFields,
@@ -32,7 +32,7 @@ const LEGACY_STATUS_MAP   = { Active: "Complete", Inactive: "Basic" };
 
 const buildSort = (sortField = "createdAt", sortDir = "desc") => {
   const field = SORT_WHITELIST.has(sortField) ? sortField : "createdAt";
-  return { [field]: sortDir === "asc" ? 1 : -1 };
+  return { [field]: sortDir === "asc" ? 1 : -1, _id: 1 };
 };
 
 const normaliseWebsite = (v) => {
@@ -127,9 +127,17 @@ export const createOrganisation = asyncHandler(async (req, res) => {
     contacts, onboardedBy, ninAin, interaction,
   } = req.body;
 
+  const cleanCentreType  = str(centreType);
+  const cleanCentreName  = str(centreName);
+  const cleanAddress     = str(address);
+  const cleanCity        = str(city);
+  const cleanDistrict    = str(district);
+  const cleanState       = str(state);
+  const cleanOnboardedBy = str(onboardedBy);
+
   if (
-    !centreType || !centreName || !address || !city ||
-    !district   || !state     || !pincode || !contacts || !onboardedBy || !interaction
+    !cleanCentreType || !cleanCentreName || !cleanAddress || !cleanCity ||
+    !cleanDistrict   || !cleanState      || !pincode      || !contacts || !cleanOnboardedBy || !interaction
   ) {
     return sendError(
       res, 422,
@@ -137,16 +145,10 @@ export const createOrganisation = asyncHandler(async (req, res) => {
     );
   }
 
-  if (!Array.isArray(contacts) || contacts.length === 0)
-    return sendError(res, 422, "Contacts must be a non-empty array.");
+  if (!Array.isArray(contacts) || contacts.length === 0 || !contacts.every((c) => c && typeof c === "object"))
+    return sendError(res, 422, "Contacts must be a non-empty list of objects.");
 
-  const dateErr = validateInteractionDates({
-    interactionDate:     interaction?.interactionDate,
-    nextInteractionDate: interaction?.nextInteractionDate,
-  });
-  if (dateErr) return sendError(res, 422, dateErr);
-
-  const contactEmails = contacts.map((c) => (c.email || "").toLowerCase().trim()).filter(Boolean);
+  const contactEmails = contacts.map((c) => str(c.email).toLowerCase()).filter(Boolean);
   if (contactEmails.length !== new Set(contactEmails).size) {
     return sendError(res, 422, "Duplicate email addresses found in contacts. Each contact must have a unique email.");
   }
@@ -192,31 +194,33 @@ export const createOrganisation = asyncHandler(async (req, res) => {
 
   try {
     const organisation = await Organisation.create({
-      centreType:   centreType.trim(),
-      centreName:   centreName.trim(),
+      centreType:   cleanCentreType,
+      centreName:   cleanCentreName,
       website:      normaliseWebsite(website),
-      address:      address.trim(),
-      city:         city.trim(),
+      address:      cleanAddress,
+      city:         cleanCity,
       district:     finalDistrict,
-      state:        state.trim(),
+      state:        cleanState,
       pincode:      normalisedPincode,
       contacts: contacts.map((c, i) => {
         if (!c || typeof c !== "object") throw new Error(`Invalid contact at index ${i}`);
         return {
-          name:          String(c.name          || "").trim(),
-          designation:   String(c.designation   || "").trim(),
-          contactNumber: String(c.contactNumber || "").trim(),
-          email:         normaliseEmail(c.email, centreName),
+          name:          str(c.name),
+          designation:   str(c.designation),
+          contactNumber: str(c.contactNumber),
+          email:         normaliseEmail(c.email, cleanCentreName),
         };
       }),
       interactions: [buildInteractionFromBody(interaction)],
-      onboardedBy:  String(onboardedBy).trim(),
-      ninAin:       ninAin?.trim() || undefined,
+      onboardedBy:  cleanOnboardedBy,
+      ninAin:       str(ninAin) || undefined,
       registeredBy: req.user._id,
       status:       normaliseDataStatus(req.body.status),
     });
 
-    return sendSuccess(res, 201, "Organisation registered successfully.", { organisation });
+    const hidden = getHiddenFields(req);
+    const safeOrg = stripHiddenFields(organisation.toObject(), hidden);
+    return sendSuccess(res, 201, "Organisation registered successfully.", { organisation: safeOrg });
   } catch (err) {
     if (err.code === 11000)
       return sendError(res, 409, "A record with this information already exists.");
@@ -646,9 +650,11 @@ export const mergeOrganisations = asyncHandler(async (req, res) => {
 
   if (Object.keys(setOps).length > 0) updateOps.$set = setOps;
 
+  const hidden = getHiddenFields(req);
+
   if (Object.keys(updateOps).length === 0) {
     return sendSuccess(res, 200, "No new data to merge — existing record is already up to date.", {
-      organisation: org,
+      organisation: stripHiddenFields(org.toObject(), hidden),
       newContacts: 0,
       newInteractions: 0,
     });
@@ -669,7 +675,7 @@ export const mergeOrganisations = asyncHandler(async (req, res) => {
   if (!updated) return sendError(res, 404, "Organisation not found after update.");
 
   return sendSuccess(res, 200, "Records merged successfully.", {
-    organisation:    updated,
+    organisation:    stripHiddenFields(updated.toObject(), hidden),
     newContacts:     newContacts.length,
     newInteractions: rawInteraction ? 1 : 0,
   });
@@ -758,9 +764,9 @@ export const getAllOrganisations = asyncHandler(async (req, res) => {
   }
 
   let searchOr = null;
-  if (search?.trim()) {
-    const regex     = { $regex: search.trim(), $options: "i" };
-    const searchStr = search.trim();
+  if (typeof search === "string" && search.trim()) {
+    const escaped = escapeRegex(search.trim());
+    const regex   = { $regex: escaped, $options: "i" };
     searchOr = [
       { centreName:               regex },
       { centreType:               regex },
@@ -772,18 +778,20 @@ export const getAllOrganisations = asyncHandler(async (req, res) => {
       { "contacts.name":          regex },
       { "contacts.email":         regex },
       { "contacts.contactNumber": regex },
-      { pincode: { $regex: searchStr, $options: "i" } },
+      { pincode:                  regex },
     ];
   }
 
-  const query = buildQuery(dataScope, dateScope, searchOr, extraFilters);
-  const skip  = (parseInt(page) - 1) * parseInt(limit);
+  const query     = buildQuery(dataScope, dateScope, searchOr, extraFilters);
+  const safePage  = Math.max(1, parseInt(page, 10) || 1);
+  const safeLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 12));
+  const skip      = (safePage - 1) * safeLimit;
 
   const [organisations, total] = await Promise.all([
     Organisation.find(query)
       .sort(buildSort(sortField, sortDir))
       .skip(skip)
-      .limit(parseInt(limit))
+      .limit(safeLimit)
       .lean({ virtuals: true }),
     Organisation.countDocuments(query),
   ]);
@@ -794,8 +802,8 @@ export const getAllOrganisations = asyncHandler(async (req, res) => {
   return sendSuccess(res, 200, "Organisations retrieved successfully.", {
     organisations: safeOrgs,
     total,
-    page:  parseInt(page),
-    pages: Math.ceil(total / parseInt(limit)),
+    page:  safePage,
+    pages: Math.ceil(total / safeLimit),
   });
 });
 
@@ -805,7 +813,7 @@ export const getAllOrganisations = asyncHandler(async (req, res) => {
 
 export const getOrganisationById = asyncHandler(async (req, res) => {
   const organisation = await Organisation.findById(req.params.id)
-    .populate("registeredBy", "fullName email");
+    .populate("registeredBy", "fullName");
 
   if (!organisation || !canAccessOrg(req.user, organisation)) {
     return sendError(res, 404, "Organisation not found.");
@@ -842,9 +850,12 @@ export const updateOrganisation = asyncHandler(async (req, res) => {
   if (updates.website) updates.website = normaliseWebsite(updates.website);
   if (updates.status)  updates.status  = normaliseDataStatus(updates.status);
 
-  if (updates.contacts) {
+  if (updates.contacts !== undefined) {
+    if (!Array.isArray(updates.contacts) || !updates.contacts.every((c) => c && typeof c === "object")) {
+      return sendError(res, 422, "Contacts must be a list of objects.");
+    }
     const contactEmails = updates.contacts
-      .map((c) => (c.email || "").toLowerCase().trim())
+      .map((c) => str(c.email).toLowerCase())
       .filter(Boolean);
     if (contactEmails.length !== new Set(contactEmails).size) {
       return sendError(res, 422, "Duplicate email addresses found in contacts.");
@@ -864,7 +875,6 @@ export const updateOrganisation = asyncHandler(async (req, res) => {
     if (!organisation || !canAccessOrg(req.user, organisation)) {
       return sendError(res, 404, "Organisation not found.");
     }
-    const hidden = getHiddenFields(req);
     const safeOrg = stripHiddenFields(organisation.toObject(), hidden);
     return sendSuccess(res, 200, "Organisation updated successfully.", { organisation: safeOrg });
   } catch (err) {
