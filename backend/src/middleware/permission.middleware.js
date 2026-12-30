@@ -37,18 +37,15 @@ export const checkModuleAccess = (module) => (req, res, next) => {
   // Full admin — unrestricted
   if (isFullAdmin(req.user)) return next();
 
-  // Data entry — always passes module check (ownership scoped at query level)
-  if (isDataEntry(req.user)) return next();
-
-  // Partial admin — check allowedModules
-  if (isPartialAdmin(req.user)) {
+  // Partial admin & data entry — check allowedModules
+  if (isPartialAdmin(req.user) || isDataEntry(req.user)) {
     const allowed = req.user.permissions?.allowedModules ?? [];
 
     // Direct match (e.g. "volunteer" or "organisation")
     if (allowed.includes(module)) return next();
 
     // centreType sub-modules imply access to "organisation"
-    // e.g. if allowedModules = ["School","NGO"], partial_admin can access /organisations
+    // e.g. if allowedModules = ["School","NGO"], user can access /organisations
     const CENTRE_TYPE_MODULES = ["School", "College", "NGO", "Corporate", "Online", "Community Centre"];
     if (module === "organisation" && allowed.some((m) => CENTRE_TYPE_MODULES.includes(m))) {
       return next();
@@ -59,6 +56,15 @@ export const checkModuleAccess = (module) => (req, res, next) => {
 
   // role === "user" — no access to data modules
   return sendError(res, 403, "You do not have permission to access this resource.");
+};
+
+// ─── requireNotificationAccess ───────────────────────────────────────────────
+export const requireNotificationAccess = (req, res, next) => {
+  if (!req.user) return sendError(res, 401, "Authentication required.");
+  if (isFullAdmin(req.user) || req.user.permissions?.notificationAccess === true) {
+    return next();
+  }
+  return sendError(res, 403, "You do not have access to notifications.");
 };
 
 // ─── checkActionAccess(action) ───────────────────────────────────────────────
@@ -155,23 +161,34 @@ export const applyDateRangeScope = (req, res, next) => {
 // ─── stripHiddenFields ───────────────────────────────────────────────────────
 // Remove fields from records that the user is not allowed to see.
 export const stripHiddenFields = (data, hiddenFields = []) => {
-  if (!hiddenFields || hiddenFields.length === 0) return data;
+  if (!hiddenFields || hiddenFields.length === 0 || !data) return data;
 
   const strip = (obj) => {
     if (!obj || typeof obj !== "object") return obj;
-    const result = { ...obj };
+    const plain = typeof obj.toObject === "function" ? obj.toObject() : obj;
+    const result = { ...plain };
     hiddenFields.forEach((field) => delete result[field]);
 
     // Strip from nested contacts array
     if (Array.isArray(result.contacts)) {
       result.contacts = result.contacts.map((c) => {
-        const contact = { ...c };
+        const contact = typeof c?.toObject === "function" ? c.toObject() : { ...c };
         hiddenFields.forEach((field) => delete contact[field]);
         // contactNumber is the phone alias in contacts
         if (hiddenFields.includes("phone")) delete contact.contactNumber;
         return contact;
       });
     }
+
+    // Strip hidden fields from populated registrant objects if present
+    for (const ownerKey of ["registeredBy", "registered_by"]) {
+      if (result[ownerKey] && typeof result[ownerKey] === "object" && !result[ownerKey]._bsontype) {
+        const owner = { ...result[ownerKey] };
+        hiddenFields.forEach((field) => delete owner[field]);
+        result[ownerKey] = owner;
+      }
+    }
+
     return result;
   };
 

@@ -18,3 +18,6 @@ export const sendError = (res, statusCode = 500, message, errors = null) => {
 export const asyncHandler = (fn) => (req, res, next) => {
   Promise.resolve(fn(req, res, next)).catch(next);
 };
+
+// ─── Safe String Trimmer ─────────────────────────────────────────────────────
+export const str = (v) => (typeof v === "string" ? v.trim() : "");
