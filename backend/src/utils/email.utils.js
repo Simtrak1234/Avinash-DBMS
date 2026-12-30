@@ -55,26 +55,41 @@ const baseTemplate = (content) => `
 </html>
 `;
 
+// ─── HTML Escaping Helper ──────────────────────────────────────────────────────
+export const escapeHtml = (value = "") =>
+  String(value).replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  }[char]));
+
 // ─── Forgot Password Email ────────────────────────────────────────────────────
-export const forgotPasswordTemplate = ({ name, resetURL, expiresIn }) =>
-  baseTemplate(`
+export const forgotPasswordTemplate = ({ name, resetURL, expiresIn }) => {
+  const safeName = escapeHtml(name);
+  const safeResetURL = escapeHtml(resetURL);
+  const safeExpiresIn = escapeHtml(expiresIn);
+
+  return baseTemplate(`
   <span class="badge">Password Reset</span>
-  <p class="greeting">Hey ${name} 👋</p>
+  <p class="greeting">Hey ${safeName} 👋</p>
   <p class="text">We received a request to reset the password for your Database_Management System account. If you made this request, click the button below.</p>
   <div style="text-align: center;">
-    <a href="${resetURL}" class="btn">Reset My Password →</a>
+    <a href="${safeResetURL}" class="btn">Reset My Password →</a>
   </div>
   <hr class="divider" />
   <p class="text" style="font-size:13px">Or copy and paste this link in your browser:</p>
-  <div class="link-box">${resetURL}</div>
-  <p class="warning">⏰ This link will expire in <strong>${expiresIn}</strong>. If you didn't request a password reset, please ignore this email — your password will not be changed.</p>
+  <div class="link-box">${safeResetURL}</div>
+  <p class="warning">⏰ This link will expire in <strong>${safeExpiresIn}</strong>. If you didn't request a password reset, please ignore this email — your password will not be changed.</p>
 `);
+};
 
 // ─── Welcome Email ────────────────────────────────────────────────────────────
 export const welcomeTemplate = ({ name }) =>
   baseTemplate(`
   <span class="badge">Welcome</span>
-  <p class="greeting">Welcome aboard, ${name}! 🎉</p>
+  <p class="greeting">Welcome aboard, ${escapeHtml(name)}! 🎉</p>
   <p class="text">Your Database_Management System account has been created successfully. You now have access to our platform.</p>
   <p class="text">Here's what you can do:</p>
   <ul style="color:#94a3b8; line-height:2; padding-left:20px; font-size:15px">
@@ -89,7 +104,7 @@ export const welcomeTemplate = ({ name }) =>
 export const passwordChangedTemplate = ({ name }) =>
   baseTemplate(`
   <span class="badge">Security Alert</span>
-  <p class="greeting">Hey ${name} 👋</p>
+  <p class="greeting">Hey ${escapeHtml(name)} 👋</p>
   <p class="text">Your password has been successfully changed. You can now log in with your new password.</p>
   <p class="warning">⚠️ If you did NOT change your password, please contact our support team immediately and secure your account.</p>
 `);

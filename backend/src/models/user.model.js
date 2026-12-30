@@ -11,6 +11,7 @@ const userSchema = new mongoose.Schema(
       trim: true,
       minlength: [3, "Full name must be at least 3 characters"],
       maxlength: [50, "Full name cannot exceed 50 characters"],
+      match: [/^[^<>]*$/, "Full name cannot contain < or >"],
     },
 
     email: {
