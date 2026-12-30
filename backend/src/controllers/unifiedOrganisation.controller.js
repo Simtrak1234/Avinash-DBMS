@@ -218,7 +218,9 @@ export const createOrganisation = asyncHandler(async (req, res) => {
       status:       normaliseDataStatus(req.body.status),
     });
 
-    return sendSuccess(res, 201, "Organisation registered successfully.", { organisation });
+    const hidden = getHiddenFields(req);
+    const safeOrg = stripHiddenFields(organisation.toObject(), hidden);
+    return sendSuccess(res, 201, "Organisation registered successfully.", { organisation: safeOrg });
   } catch (err) {
     if (err.code === 11000)
       return sendError(res, 409, "A record with this information already exists.");
@@ -642,9 +644,11 @@ export const mergeOrganisations = asyncHandler(async (req, res) => {
 
   if (Object.keys(setOps).length > 0) updateOps.$set = setOps;
 
+  const hidden = getHiddenFields(req);
+
   if (Object.keys(updateOps).length === 0) {
     return sendSuccess(res, 200, "No new data to merge — existing record is already up to date.", {
-      organisation: org,
+      organisation: stripHiddenFields(org.toObject(), hidden),
       newContacts: 0,
       newInteractions: 0,
     });
@@ -665,7 +669,7 @@ export const mergeOrganisations = asyncHandler(async (req, res) => {
   if (!updated) return sendError(res, 404, "Organisation not found after update.");
 
   return sendSuccess(res, 200, "Records merged successfully.", {
-    organisation:    updated,
+    organisation:    stripHiddenFields(updated.toObject(), hidden),
     newContacts:     newContacts.length,
     newInteractions: rawInteraction ? 1 : 0,
   });
@@ -803,7 +807,7 @@ export const getAllOrganisations = asyncHandler(async (req, res) => {
 
 export const getOrganisationById = asyncHandler(async (req, res) => {
   const organisation = await Organisation.findById(req.params.id)
-    .populate("registeredBy", "fullName email");
+    .populate("registeredBy", "fullName");
 
   if (!organisation || !canAccessOrg(req.user, organisation)) {
     return sendError(res, 404, "Organisation not found.");
@@ -865,7 +869,6 @@ export const updateOrganisation = asyncHandler(async (req, res) => {
     if (!organisation || !canAccessOrg(req.user, organisation)) {
       return sendError(res, 404, "Organisation not found.");
     }
-    const hidden = getHiddenFields(req);
     const safeOrg = stripHiddenFields(organisation.toObject(), hidden);
     return sendSuccess(res, 200, "Organisation updated successfully.", { organisation: safeOrg });
   } catch (err) {
