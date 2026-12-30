@@ -517,6 +517,12 @@ export const addInteraction = asyncHandler(async (req, res) => {
   if (!VALID_MODES.includes(interactionMode))
     return sendError(res, 422, `Invalid interactionMode. Must be one of: ${VALID_MODES.join(", ")}.`);
 
+  const dateErr = validateInteractionDates({
+    interactionDate:     req.body.interactionDate,
+    nextInteractionDate: req.body.nextInteractionDate,
+  });
+  if (dateErr) return sendError(res, 422, dateErr);
+
   const org = await Organisation.findById(id);
   if (!org || !canAccessOrg(req.user, org)) return sendError(res, 404, "Organisation not found.");
 

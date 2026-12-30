@@ -107,6 +107,13 @@ const DESIGNATION_MAP = {
   ],
 };
 
+const getTodayStr = () => new Date().toISOString().split("T")[0];
+const getMaxFutureStr = () => {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() + 5);
+  return d.toISOString().split("T")[0];
+};
+
 // ─── Validation Schema ────────────────────────────────────────────────────────
 const organisationSchema = z.object({
   centreType: z.enum(
@@ -144,7 +151,9 @@ const organisationSchema = z.object({
   interaction: z.object({
     interactionBy:       z.string().min(1, "Interaction by is required"),
     interactedWith:      z.string().min(1, "Interacted with is required"),
-    interactionDate:     z.string().min(1, "Interaction date is required"),
+    interactionDate:     z.string().min(1, "Interaction date is required")
+      .refine((v) => v >= "2000-01-01", "Interaction date cannot be before 2000-01-01")
+      .refine((v) => v <= getTodayStr(), "Interaction date cannot be in the future"),
     interactionMode:     z.enum(["Email", "Phone", "WhatsApp", "Visit"], {
       errorMap: () => ({ message: "Please select a valid interaction mode" }),
     }).optional().or(z.literal("")),
@@ -155,7 +164,9 @@ const organisationSchema = z.object({
     ).default("Initiated"),
     notes:               z.string().optional(),
     ninAin:              z.string().optional(),
-    nextInteractionDate: z.string().optional(),
+    nextInteractionDate: z.string().optional()
+      .refine((v) => !v || v >= getTodayStr(), "Planned date cannot be in the past")
+      .refine((v) => !v || v <= getMaxFutureStr(), "Planned date cannot be more than 5 years in the future"),
     nextNotes:           z.string().optional(),
   }),
   onboardedBy: z.string().min(1, "Onboarded by is required"),
@@ -921,7 +932,8 @@ const OrganisationFormPage = () => {
                   {...register("interaction.interactionDate")}
                   className={lightInput(!!errors.interaction?.interactionDate)}
                   aria-required="true"
-                  max={new Date().toISOString().split("T")[0]}
+                  min="2000-01-01"
+                  max={getTodayStr()}
                 />
               </FormField>
 
@@ -992,7 +1004,8 @@ const OrganisationFormPage = () => {
                   type="date"
                   {...register("interaction.nextInteractionDate")}
                   className={lightInput(!!errors.interaction?.nextInteractionDate)}
-                  min={new Date().toISOString().split("T")[0]}
+                  min={getTodayStr()}
+                  max={getMaxFutureStr()}
                 />
               </FormField>
 

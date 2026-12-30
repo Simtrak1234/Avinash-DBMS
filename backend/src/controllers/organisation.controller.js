@@ -1,7 +1,7 @@
 // controllers/organisation.controller.js
 import Volunteer from "../models/volunteer.model.js";
 import Organisation from "../models/organisation.model.js";
-import { asyncHandler, sendSuccess, sendError } from "../utils/response.utils.js";
+import { asyncHandler, sendSuccess, sendError, validateInteractionDates } from "../utils/response.utils.js";
 import {
   getHiddenFields,
   stripHiddenFields,
@@ -387,10 +387,10 @@ export const rescheduleNextInteraction = asyncHandler(async (req, res) => {
     return sendError(res, 422, `interactionMode must be one of: ${VALID_MODES.join(", ")}.`);
   }
 
+  const dateErr = validateInteractionDates({ nextInteractionDate });
+  if (dateErr) return sendError(res, 422, dateErr);
+
   const parsedDate = new Date(nextInteractionDate);
-  if (isNaN(parsedDate.getTime())) {
-    return sendError(res, 422, "nextInteractionDate is not a valid date.");
-  }
 
   const org = await Organisation.findById(id);
   if (!org || !canAccessOrg(req.user, org)) return sendError(res, 404, "Organisation not found.");
