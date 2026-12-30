@@ -29,8 +29,13 @@ export default function SignupPage() {
 
   const validate = () => {
     const e = {};
-    if (!form.fullName.trim() || form.fullName.trim().length < 3)
+    const cleanName = form.fullName.trim();
+    if (!cleanName || cleanName.length < 3)
       e.fullName = "Full name must be at least 3 characters";
+    else if (!/[a-zA-Z]/.test(cleanName))
+      e.fullName = "Full name must contain letters";
+    else if (/[<>]/.test(cleanName))
+      e.fullName = "Full name cannot contain < or >";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email))
       e.email = "Enter a valid email address";
     if (!/^(\+\d{1,3}[- ]?)?\d{10,15}$/.test(form.phone))

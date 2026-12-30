@@ -106,18 +106,74 @@ export default function EditModal({ isOpen, onClose, record, category, onSaved }
   const getVal = (key) => form[key] ?? "";
   const set = (key, val) => { setForm((p) => ({ ...p, [key]: val })); setErrors((p) => ({ ...p, [key]: "" })); };
 
+  const getTodayStr = () => new Date().toISOString().split("T")[0];
+  const getMaxFutureStr = () => {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() + 5);
+    return d.toISOString().split("T")[0];
+  };
+
   const validate = () => {
     const errs = {};
+    const todayStr = getTodayStr();
+    const maxFutureStr = getMaxFutureStr();
+    const hasLetter = (v) => /[a-zA-Z]/.test(String(v || ""));
+
     category.editFields.forEach((f) => {
       if (f.type === "section" || f.key === "contacts") return;
-      if (f.required && (!getVal(f.key) || String(getVal(f.key)).trim() === "")) errs[f.key] = "Required";
+      const val = String(getVal(f.key)).trim();
+      if (f.required && !val) {
+        errs[f.key] = "Required";
+        return;
+      }
+      if (!val) return;
+      if (["centreName", "name", "onboardedBy", "city", "district", "state"].includes(f.key) && !hasLetter(val)) {
+        errs[f.key] = "Must contain letters";
+      } else if (f.key === "pincode" && !/^\d{6}$/.test(val)) {
+        errs[f.key] = "Pincode must be exactly 6 digits";
+      } else if (f.key === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
+        errs[f.key] = "Invalid email address";
+      } else if (f.key === "phone" && !/^(\+\d{1,3}[- ]?)?\d{10,15}$/.test(val)) {
+        errs[f.key] = "Invalid phone number (10-15 digits)";
+      } else if (f.key === "website" && val.toUpperCase() !== "NA" && !/^(https?:\/\/)?[^\s/$.?#]+\.[^\s]*$/i.test(val)) {
+        errs[f.key] = "Enter a valid website URL";
+      } else if (f.key === "follow_up_date") {
+        if (val < todayStr) errs[f.key] = "Cannot be in the past";
+        else if (val > maxFutureStr) errs[f.key] = "Cannot be more than 5 years ahead";
+      }
     });
+
+    if (category.editFields.some((f) => f.key === "contacts")) {
+      const contacts = Array.isArray(form.contacts) ? form.contacts : [];
+      if (contacts.length === 0) {
+        errs.contacts = "At least one contact person is required.";
+      } else {
+        for (let i = 0; i < contacts.length; i++) {
+          const c = contacts[i] || {};
+          if (!hasLetter(c.name) || !hasLetter(c.designation)) {
+            errs.contacts = `Contact #${i + 1}: Name and designation must contain letters.`;
+            break;
+          }
+          const num = String(c.contactNumber || "").trim();
+          const digits = (num.match(/\d/g) || []).length;
+          if (!/^[+\d\s\-()]{7,20}$/.test(num) || digits < 7) {
+            errs.contacts = `Contact #${i + 1}: Enter a valid phone number (at least 7 digits).`;
+            break;
+          }
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(c.email || "").trim())) {
+            errs.contacts = `Contact #${i + 1}: Enter a valid email address.`;
+            break;
+          }
+        }
+      }
+    }
+
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
 
   const handleSave = async () => {
-    if (!validate()) { toast.error("Please fill in all required fields."); return; }
+    if (!validate()) { toast.error(Object.values(errors)[0] || "Please fix the highlighted fields."); return; }
     setLoading(true);
     try {
       const payload = {};
@@ -152,7 +208,7 @@ export default function EditModal({ isOpen, onClose, record, category, onSaved }
       );
     if (f.type === "textarea")
       return <textarea rows={2} value={getVal(f.key)} onChange={(e) => set(f.key, e.target.value)} className={inputCls(!!errors[f.key]) + " resize-none"} />;
-    return <input type={f.type} value={getVal(f.key)} onChange={(e) => set(f.key, e.target.value)} className={inputCls(!!errors[f.key]) + (f.type === "date" ? " [color-scheme:light]" : "")} />;
+    return <input type={f.type} value={getVal(f.key)} min={f.type === "date" ? getTodayStr() : undefined} max={f.type === "date" ? getMaxFutureStr() : undefined} onChange={(e) => set(f.key, e.target.value)} className={inputCls(!!errors[f.key]) + (f.type === "date" ? " [color-scheme:light]" : "")} />;
   };
 
   const SECTION_BEFORE = {

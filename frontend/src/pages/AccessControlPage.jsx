@@ -488,6 +488,10 @@ function PermissionPanel({ user, onClose, onSaved }) {
   const toggleField  = (v) => setPerms((p) => ({ ...p, hiddenFields:   toggleItem(p.hiddenFields,   v) }));
 
   const handleSave = async () => {
+    if (perms.dateFrom && perms.dateTo && perms.dateFrom > perms.dateTo) {
+      toast.error("From date cannot be after To date.");
+      return;
+    }
     setSaving(true);
     try {
       await axios.patch(`/users/${user._id}/permissions`, {
@@ -801,21 +805,52 @@ function AddUserModal({ onClose, onCreated }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const cleanName  = form.fullName.trim();
+    const cleanEmail = form.email.toLowerCase().trim();
+    const cleanPhone = form.phone.trim();
+    const cleanNin   = form.ninAinNumber.trim();
+
+    if (cleanName.length < 3 || cleanName.length > 50 || !/[a-zA-Z]/.test(cleanName) || /[<>]/.test(cleanName)) {
+      toast.error("Full name must be 3–50 characters, contain letters, and avoid < or >.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      toast.error("Please provide a valid email address.");
+      return;
+    }
+    if (!/^(\+\d{1,3}[- ]?)?\d{10,15}$/.test(cleanPhone)) {
+      toast.error("Please provide a valid phone number (10-15 digits).");
+      return;
+    }
+    if (form.password.length < 8) {
+      toast.error("Password must be at least 8 characters.");
+      return;
+    }
+    if (cleanNin.length < 2) {
+      toast.error("NIN / AIN number must be at least 2 characters.");
+      return;
+    }
+    if (form.permissions.dateFrom && form.permissions.dateTo && form.permissions.dateFrom > form.permissions.dateTo) {
+      toast.error("From date cannot be after To date.");
+      return;
+    }
+
     setSaving(true);
     try {
       await axios.post("/users", {
         ...form,
-        ninAinNumber: form.ninAinNumber.trim(),
-        fullName: form.fullName.trim(),
-        email: form.email.toLowerCase().trim(),
-        phone: form.phone.trim(),
+        ninAinNumber: cleanNin,
+        fullName: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
         permissions: { ...form.permissions, dateFrom: form.permissions.dateFrom || null, dateTo: form.permissions.dateTo || null },
       });
       toast.success("User created successfully.");
       onCreated();
       onClose();
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to create user.");
+      const firstErr = err.response?.data?.errors?.[0]?.message;
+      toast.error(firstErr || err.response?.data?.message || "Failed to create user.");
     } finally {
       setSaving(false);
     }

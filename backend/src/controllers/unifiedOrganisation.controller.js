@@ -1,7 +1,16 @@
 // controllers/unifiedOrganisation.controller.js
+import validator    from "validator";
 import Volunteer    from "../models/volunteer.model.js";
 import Organisation from "../models/organisation.model.js";
-import { asyncHandler, sendSuccess, sendError, validateInteractionDates } from "../utils/response.utils.js";
+import {
+  asyncHandler,
+  sendSuccess,
+  sendError,
+  str,
+  hasLetter,
+  isValidWebsiteUrl,
+  validateInteractionDates,
+} from "../utils/response.utils.js";
 import {
   getHiddenFields,
   stripHiddenFields,
@@ -137,8 +146,19 @@ export const createOrganisation = asyncHandler(async (req, res) => {
     );
   }
 
-  if (!Array.isArray(contacts) || contacts.length === 0)
-    return sendError(res, 422, "Contacts must be a non-empty array.");
+  if (!Array.isArray(contacts) || contacts.length === 0 || !contacts.every((c) => c && typeof c === "object"))
+    return sendError(res, 422, "Contacts must be a non-empty array of objects.");
+
+  for (let i = 0; i < contacts.length; i++) {
+    const rawEmail = str(contacts[i].email).toLowerCase();
+    if (!validator.isEmail(rawEmail)) {
+      return sendError(res, 422, `Invalid email address at contact #${i + 1}: ${contacts[i].email || "(empty)"}`);
+    }
+  }
+
+  if (!interaction || typeof interaction !== "object" || !VALID_MODES.includes(interaction.interactionMode)) {
+    return sendError(res, 422, `Interaction mode is required and must be one of: ${VALID_MODES.join(", ")}.`);
+  }
 
   const dateErr = validateInteractionDates({
     interactionDate:     interaction?.interactionDate,
@@ -146,7 +166,21 @@ export const createOrganisation = asyncHandler(async (req, res) => {
   });
   if (dateErr) return sendError(res, 422, dateErr);
 
-  const contactEmails = contacts.map((c) => (c.email || "").toLowerCase().trim()).filter(Boolean);
+  const cleanedPincode = String(pincode).trim().replace(/\.0+$/, "");
+  if (!/^\d{6}$/.test(cleanedPincode)) {
+    return sendError(res, 422, "Pincode must be exactly 6 digits.");
+  }
+
+  const rawWebsite = str(website);
+  let cleanWebsite = "";
+  if (rawWebsite && rawWebsite.toUpperCase() !== "NA") {
+    cleanWebsite = normaliseWebsite(rawWebsite);
+    if (!isValidWebsiteUrl(cleanWebsite)) {
+      return sendError(res, 422, "Please provide a valid website URL (e.g. https://example.com).");
+    }
+  }
+
+  const contactEmails = contacts.map((c) => str(c.email).toLowerCase()).filter(Boolean);
   if (contactEmails.length !== new Set(contactEmails).size) {
     return sendError(res, 422, "Duplicate email addresses found in contacts. Each contact must have a unique email.");
   }
@@ -165,7 +199,7 @@ export const createOrganisation = asyncHandler(async (req, res) => {
     }
   }
 
-  const normalisedPincode = normalisePincode(pincode);
+  const normalisedPincode = cleanedPincode;
 
   const duplicate = await Organisation.findOne({
     centreName: { $regex: `^${escapeRegex(centreName.trim())}$`, $options: "i" },
@@ -192,21 +226,21 @@ export const createOrganisation = asyncHandler(async (req, res) => {
 
   try {
     const organisation = await Organisation.create({
-      centreType:   centreType.trim(),
-      centreName:   centreName.trim(),
-      website:      normaliseWebsite(website),
-      address:      address.trim(),
-      city:         city.trim(),
+      centreType:   str(centreType),
+      centreName:   str(centreName),
+      website:      cleanWebsite || undefined,
+      address:      str(address),
+      city:         str(city),
       district:     finalDistrict,
-      state:        state.trim(),
+      state:        str(state),
       pincode:      normalisedPincode,
       contacts: contacts.map((c, i) => {
         if (!c || typeof c !== "object") throw new Error(`Invalid contact at index ${i}`);
         return {
-          name:          String(c.name          || "").trim(),
-          designation:   String(c.designation   || "").trim(),
-          contactNumber: String(c.contactNumber || "").trim(),
-          email:         normaliseEmail(c.email, centreName),
+          name:          str(c.name),
+          designation:   str(c.designation),
+          contactNumber: str(c.contactNumber),
+          email:         str(c.email).toLowerCase(),
         };
       }),
       interactions: [buildInteractionFromBody(interaction)],
@@ -512,6 +546,9 @@ export const addInteraction = asyncHandler(async (req, res) => {
 
   if (!VALID_MODES.includes(interactionMode))
     return sendError(res, 422, `Invalid interactionMode. Must be one of: ${VALID_MODES.join(", ")}.`);
+
+  if (!hasLetter(interactionBy) || !hasLetter(interactedWith))
+    return sendError(res, 422, "Interaction by and Interacted with must contain letters.");
 
   const dateErr = validateInteractionDates({
     interactionDate:     req.body.interactionDate,
@@ -838,13 +875,39 @@ export const updateOrganisation = asyncHandler(async (req, res) => {
     if (req.body[f] !== undefined) updates[f] = req.body[f];
   });
 
-  if (updates.pincode) updates.pincode = normalisePincode(updates.pincode);
-  if (updates.website) updates.website = normaliseWebsite(updates.website);
+  if (updates.pincode !== undefined) {
+    const cleanedPin = String(updates.pincode).trim().replace(/\.0+$/, "");
+    if (!/^\d{6}$/.test(cleanedPin)) {
+      return sendError(res, 422, "Pincode must be exactly 6 digits.");
+    }
+    updates.pincode = cleanedPin;
+  }
+  if (updates.website !== undefined) {
+    const rawWeb = str(updates.website);
+    if (!rawWeb || rawWeb.toUpperCase() === "NA") {
+      updates.website = "";
+    } else {
+      const normWeb = normaliseWebsite(rawWeb);
+      if (!isValidWebsiteUrl(normWeb)) {
+        return sendError(res, 422, "Please provide a valid website URL (e.g. https://example.com).");
+      }
+      updates.website = normWeb;
+    }
+  }
   if (updates.status)  updates.status  = normaliseDataStatus(updates.status);
 
-  if (updates.contacts) {
+  if (updates.contacts !== undefined) {
+    if (!Array.isArray(updates.contacts) || !updates.contacts.every((c) => c && typeof c === "object")) {
+      return sendError(res, 422, "Contacts must be an array of objects.");
+    }
+    for (let i = 0; i < updates.contacts.length; i++) {
+      const rawEmail = str(updates.contacts[i].email).toLowerCase();
+      if (!validator.isEmail(rawEmail)) {
+        return sendError(res, 422, `Invalid email address at contact #${i + 1}: ${updates.contacts[i].email || "(empty)"}`);
+      }
+    }
     const contactEmails = updates.contacts
-      .map((c) => (c.email || "").toLowerCase().trim())
+      .map((c) => str(c.email).toLowerCase())
       .filter(Boolean);
     if (contactEmails.length !== new Set(contactEmails).size) {
       return sendError(res, 422, "Duplicate email addresses found in contacts.");

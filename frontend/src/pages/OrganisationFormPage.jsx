@@ -123,23 +123,24 @@ const organisationSchema = z.object({
   centreName: z
     .string()
     .min(3, "Name must be at least 3 characters")
-    .max(100, "Name cannot exceed 100 characters"),
+    .max(100, "Name cannot exceed 100 characters")
+    .refine((v) => /[a-zA-Z]/.test(v), "Centre name must contain letters"),
   website: z
     .string()
     .optional()
-    .refine((val) => !val || /^https?:\/\/.+/.test(val), {
-      message: "Website must start with http:// or https://",
+    .refine((val) => !val || /^https?:\/\/[^\s/$.?#]+\.[^\s]*$/i.test(val), {
+      message: "Website must be a valid URL starting with http:// or https://",
     }),
   pincode:  z.string().regex(/^\d{6}$/, "Pincode must be exactly 6 digits"),
-  city:     z.string().min(1, "City is required"),
-  district: z.string().min(1, "District is required"),
+  city:     z.string().min(1, "City is required").refine((v) => /[a-zA-Z]/.test(v), "City must contain letters"),
+  district: z.string().min(1, "District is required").refine((v) => /[a-zA-Z]/.test(v), "District must contain letters"),
   state:    z.string().min(1, "State is required"),
   address: z.string().min(5, "Address must be at least 5 characters"),
   contacts: z
     .array(
       z.object({
-        name:          z.string().min(1, "Contact name is required"),
-        designation:   z.string().min(1, "Designation is required"),
+        name:          z.string().min(1, "Contact name is required").refine((v) => /[a-zA-Z]/.test(v), "Contact name must contain letters"),
+        designation:   z.string().min(1, "Designation is required").refine((v) => /[a-zA-Z]/.test(v), "Designation must contain letters"),
         contactNumber: z
           .string()
           .regex(/^(\+\d{1,3}[- ]?)?\d{10,15}$/, "Invalid contact number"),
@@ -149,14 +150,14 @@ const organisationSchema = z.object({
     .min(1, "At least one contact person is required")
     .max(4, "Maximum 4 contact persons allowed"),
   interaction: z.object({
-    interactionBy:       z.string().min(1, "Interaction by is required"),
-    interactedWith:      z.string().min(1, "Interacted with is required"),
+    interactionBy:       z.string().min(1, "Interaction by is required").refine((v) => /[a-zA-Z]/.test(v), "Interaction by must contain letters"),
+    interactedWith:      z.string().min(1, "Interacted with is required").refine((v) => /[a-zA-Z]/.test(v), "Interacted with must contain letters"),
     interactionDate:     z.string().min(1, "Interaction date is required")
       .refine((v) => v >= "2000-01-01", "Interaction date cannot be before 2000-01-01")
       .refine((v) => v <= getTodayStr(), "Interaction date cannot be in the future"),
     interactionMode:     z.enum(["Email", "Phone", "WhatsApp", "Visit"], {
       errorMap: () => ({ message: "Please select a valid interaction mode" }),
-    }).optional().or(z.literal("")),
+    }),
     // NEW: interaction-level status
     interactionStatus:   z.enum(
       ["Pending", "Progressive", "Active", "Inactive", "Initiated"],
@@ -169,7 +170,7 @@ const organisationSchema = z.object({
       .refine((v) => !v || v <= getMaxFutureStr(), "Planned date cannot be more than 5 years in the future"),
     nextNotes:           z.string().optional(),
   }),
-  onboardedBy: z.string().min(1, "Onboarded by is required"),
+  onboardedBy: z.string().min(1, "Onboarded by is required").refine((v) => /[a-zA-Z]/.test(v), "Onboarded by must contain letters"),
   ninAin:      z.string().optional(),
 });
 

@@ -19,13 +19,41 @@ export const asyncHandler = (fn) => (req, res, next) => {
   Promise.resolve(fn(req, res, next)).catch(next);
 };
 
+// ─── Safe String Trimmer & Shared Validators ─────────────────────────────────
+export const str = (v) => (typeof v === "string" ? v.trim() : "");
+
+export const hasLetter = (v) => /[a-zA-Z]/.test(String(v || ""));
+
+export const isValidWebsiteUrl = (v) =>
+  /^https?:\/\/[^\s/$.?#]+\.[^\s]*$/i.test(String(v || "").trim());
+
+export const hasMinDigits = (v, min = 7) =>
+  (String(v || "").match(/\d/g) || []).length >= min;
+
+const getDateBounds = () => {
+  const now = new Date();
+  return {
+    todayStart: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0)),
+    todayEnd:   new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999)),
+    minPast:    new Date("2000-01-01T00:00:00.000Z"),
+    maxFuture:  new Date(Date.UTC(now.getUTCFullYear() + 5, now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999)),
+  };
+};
+
+// ─── Follow-up Date Validator ────────────────────────────────────────────────
+export const validateFollowUpDate = (followUpDate) => {
+  if (followUpDate === undefined || followUpDate === null || followUpDate === "") return null;
+  const { todayStart, maxFuture } = getDateBounds();
+  const d = new Date(followUpDate);
+  if (Number.isNaN(d.getTime())) return "Follow-up date is not a valid date.";
+  if (d < todayStart)            return "Follow-up date cannot be in the past.";
+  if (d > maxFuture)             return "Follow-up date cannot be more than 5 years in the future.";
+  return null;
+};
+
 // ─── Interaction Date Validator ──────────────────────────────────────────────
 export const validateInteractionDates = ({ interactionDate, nextInteractionDate } = {}) => {
-  const now = new Date();
-  const todayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0));
-  const todayEnd   = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999));
-  const minPast    = new Date("2000-01-01T00:00:00.000Z");
-  const maxFuture  = new Date(Date.UTC(now.getUTCFullYear() + 5, now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999));
+  const { todayStart, todayEnd, minPast, maxFuture } = getDateBounds();
 
   if (interactionDate !== undefined && interactionDate !== null && interactionDate !== "") {
     const d = new Date(interactionDate);
