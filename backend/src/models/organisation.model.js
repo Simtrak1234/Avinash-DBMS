@@ -1,5 +1,11 @@
 // models/organisation.model.js
 import mongoose from "mongoose";
+import validator from "validator";
+
+const letterRule = (label) => ({
+  validator: (v) => /[a-zA-Z]/.test(String(v || "")),
+  message: `${label} must contain letters`,
+});
 
 // ── Contact sub-schema ────────────────────────────────────────────────────────
 const contactSchema = new mongoose.Schema({
@@ -7,19 +13,21 @@ const contactSchema = new mongoose.Schema({
     type: String,
     required: [true, "Contact name is required"],
     trim: true,
+    validate: letterRule("Contact name"),
   },
   designation: {
     type: String,
     required: [true, "Designation is required"],
     trim: true,
+    validate: letterRule("Designation"),
   },
   contactNumber: {
     type: String,
     required: [true, "Contact number is required"],
     trim: true,
     validate: {
-      validator: (v) => /^[+\d\s\-()]{7,20}$/.test(v),
-      message: "Please provide a valid contact number",
+      validator: (v) => /^[+\d\s\-()]{7,20}$/.test(v) && (v.match(/\d/g) || []).length >= 7,
+      message: "Please provide a valid contact number with at least 7 digits",
     },
   },
   email: {
@@ -27,10 +35,7 @@ const contactSchema = new mongoose.Schema({
     required: [true, "Email is required"],
     lowercase: true,
     trim: true,
-    validate: {
-      validator: (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),
-      message: "Please provide a valid email address",
-    },
+    validate: [validator.isEmail, "Please provide a valid email address"],
   },
 });
 
@@ -41,11 +46,13 @@ const interactionSchema = new mongoose.Schema(
       type: String,
       required: [true, "Interaction by is required"],
       trim: true,
+      validate: letterRule("Interaction by"),
     },
     interactedWith: {
       type: String,
       required: [true, "Interacted with is required"],
       trim: true,
+      validate: letterRule("Interacted with"),
     },
     interactionDate: {
       type: Date,
@@ -105,25 +112,33 @@ const organisationSchema = new mongoose.Schema(
       trim: true,
       minlength: [3, "Name must be at least 3 characters"],
       maxlength: [200, "Name cannot exceed 200 characters"],
+      validate: letterRule("Centre name"),
     },
     website: {
       type: String,
       trim: true,
+      validate: {
+        validator: (v) => !v || /^https?:\/\/[^\s/$.?#]+\.[^\s]*$/i.test(v),
+        message: "Website must be a valid URL starting with http:// or https://",
+      },
     },
     state: {
       type: String,
       required: [true, "State is required"],
       trim: true,
+      validate: letterRule("State"),
     },
     district: {
       type: String,
       required: [true, "District is required"],
       trim: true,
+      validate: letterRule("District"),
     },
     city: {
       type: String,
       required: [true, "City is required"],
       trim: true,
+      validate: letterRule("City"),
     },
     pincode: {
       type: String,
@@ -177,6 +192,7 @@ const organisationSchema = new mongoose.Schema(
       type: String,
       required: [true, "Onboarded by is required"],
       trim: true,
+      validate: letterRule("Onboarded by"),
     },
     ninAin: {
       type: String,
@@ -220,8 +236,15 @@ function normaliseData(data) {
       .replace(/\D/g, "")
       .slice(0, 6);
   }
-  if (data.website && !/^https?:\/\//i.test(data.website)) {
-    data.website = `https://${data.website}`;
+  if (data.website !== undefined) {
+    const w = String(data.website || "").trim();
+    if (!w || w.toUpperCase() === "NA") {
+      data.website = "";
+    } else if (!/^https?:\/\//i.test(w)) {
+      data.website = `https://${w}`;
+    } else {
+      data.website = w;
+    }
   }
   // Migrate legacy Active/Inactive to new schema
   if (data.status === "Active")   data.status = "Complete";

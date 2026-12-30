@@ -81,7 +81,9 @@ export default function AddInteractionModal({ isOpen, onClose, record, category,
     const todayStr = getTodayStr();
     const maxFutureStr = getMaxFutureStr();
     if (!form.interactionBy.trim())   errs.interactionBy   = "Required";
+    else if (!/[a-zA-Z]/.test(form.interactionBy)) errs.interactionBy = "Must contain letters";
     if (!form.interactedWith.trim())  errs.interactedWith  = "Required";
+    else if (!/[a-zA-Z]/.test(form.interactedWith)) errs.interactedWith = "Must contain letters";
     if (!form.interactionDate)        errs.interactionDate = "Required";
     else if (form.interactionDate < "2000-01-01") errs.interactionDate = "Cannot be before 2000-01-01";
     else if (form.interactionDate > todayStr)     errs.interactionDate = "Cannot be a future date";

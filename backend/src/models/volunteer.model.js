@@ -10,6 +10,10 @@ const volunteerSchema = new mongoose.Schema(
       trim: true,
       minlength: [3, "Name must be at least 3 characters"],
       maxlength: [80, "Name cannot exceed 80 characters"],
+      validate: {
+        validator: (v) => /[a-zA-Z]/.test(v),
+        message: "Volunteer name must contain letters",
+      },
     },
     volunteer_type: {
       type: String,
@@ -38,8 +42,8 @@ const volunteerSchema = new mongoose.Schema(
       trim: true,
       default: "NA",
       validate: {
-        validator: (v) => !v || v === "NA" || /^https?:\/\/.+/.test(v),
-        message: "Website must start with http:// or https://",
+        validator: (v) => !v || v === "NA" || /^https?:\/\/[^\s/$.?#]+\.[^\s]*$/i.test(v),
+        message: "Website must be a valid URL starting with http:// or https://",
       },
     },
     address: {
@@ -51,17 +55,29 @@ const volunteerSchema = new mongoose.Schema(
       type: String,
       required: [true, "City is required"],
       trim: true,
+      validate: {
+        validator: (v) => /[a-zA-Z]/.test(v),
+        message: "City must contain letters",
+      },
     },
     // ── NEW: district field ──────────────────────────────────────────────────
     district: {
       type: String,
       required: [true, "District is required"],
       trim: true,
+      validate: {
+        validator: (v) => /[a-zA-Z]/.test(v),
+        message: "District must contain letters",
+      },
     },
     state: {
       type: String,
       required: [true, "State is required"],
       trim: true,
+      validate: {
+        validator: (v) => /[a-zA-Z]/.test(v),
+        message: "State must contain letters",
+      },
     },
     area_of_interest: {
       type: String,

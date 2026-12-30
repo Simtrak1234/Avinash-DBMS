@@ -614,10 +614,18 @@ export default function AdminPage() {
             {/* Date range */}
             <div className="flex items-center gap-1.5">
               <span className="text-slate-400 text-xs font-semibold">From</span>
-              <input type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setPage(1); }}
+              <input type="date" value={dateFrom} max={dateTo || undefined} onChange={(e) => {
+                const v = e.target.value;
+                if (v && dateTo && v > dateTo) { toast.error("From date cannot be after To date."); return; }
+                setDateFrom(v); setPage(1);
+              }}
                 className="bg-white border border-slate-200 rounded-lg px-2 py-2 text-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-blue-100 focus:border-blue-300 [color-scheme:light]"/>
               <span className="text-slate-400 text-xs font-semibold">To</span>
-              <input type="date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); setPage(1); }}
+              <input type="date" value={dateTo} min={dateFrom || undefined} onChange={(e) => {
+                const v = e.target.value;
+                if (v && dateFrom && v < dateFrom) { toast.error("To date cannot be before From date."); return; }
+                setDateTo(v); setPage(1);
+              }}
                 className="bg-white border border-slate-200 rounded-lg px-2 py-2 text-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-blue-100 focus:border-blue-300 [color-scheme:light]"/>
             </div>
 

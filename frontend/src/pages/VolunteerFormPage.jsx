@@ -43,22 +43,38 @@ const ic = (err) =>
       : "border-slate-300 focus:ring-blue-200 focus:border-blue-400"
   } rounded-xl px-3.5 py-2.5 text-slate-800 text-sm placeholder-slate-400 focus:outline-none focus:ring-2 transition-all shadow-sm`;
 
+const getTodayStr = () => new Date().toISOString().split("T")[0];
+const getMaxFutureStr = () => {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() + 5);
+  return d.toISOString().split("T")[0];
+};
+
 // ─── Validation ───────────────────────────────────────────────────────────────
 function validate(f) {
   const e = {};
+  const todayStr = getTodayStr();
+  const maxFutureStr = getMaxFutureStr();
   if (!f.name.trim())  e.name = "Name is required.";
   else if (f.name.trim().length < 3) e.name = "Min 3 characters.";
+  else if (!/[a-zA-Z]/.test(f.name)) e.name = "Name must contain letters.";
   if (!f.phone.trim()) e.phone = "Phone is required.";
   else if (!/^(\+\d{1,3}[- ]?)?\d{10,15}$/.test(f.phone)) e.phone = "Enter a valid phone number.";
   if (!f.email.trim()) e.email = "Email is required.";
   else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email)) e.email = "Enter a valid email.";
-  if (f.website && f.website !== "NA" && !/^https?:\/\/.+/.test(f.website))
-    e.website = "Must start with http:// or https://";
+  if (f.website && f.website !== "NA" && !/^https?:\/\/[^\s/$.?#]+\.[^\s]*$/i.test(f.website))
+    e.website = "Enter a valid URL starting with http:// or https://";
   if (!f.city.trim())      e.city     = "City is required.";
+  else if (!/[a-zA-Z]/.test(f.city)) e.city = "City must contain letters.";
   if (!f.state)            e.state    = "State is required.";
   if (!f.district?.trim()) e.district = "District is required.";
+  else if (!/[a-zA-Z]/.test(f.district)) e.district = "District must contain letters.";
   if (!f.area_of_interest) e.area_of_interest = "Area of interest is required.";
   if (!f.status)           e.status   = "Status is required.";
+  if (f.follow_up_date) {
+    if (f.follow_up_date < todayStr) e.follow_up_date = "Follow-up date cannot be in the past.";
+    else if (f.follow_up_date > maxFutureStr) e.follow_up_date = "Follow-up date cannot be more than 5 years ahead.";
+  }
   return e;
 }
 
@@ -376,12 +392,14 @@ export default function VolunteerFormPage() {
           <div>
             <SectionLabel>Follow-up</SectionLabel>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <Field label="Follow-up Date">
+              <Field label="Follow-up Date" error={errors.follow_up_date}>
                 <input
                   type="date"
                   value={form.follow_up_date}
+                  min={getTodayStr()}
+                  max={getMaxFutureStr()}
                   onChange={e => set("follow_up_date", e.target.value)}
-                  className={ic(false)}
+                  className={ic(!!errors.follow_up_date)}
                 />
               </Field>
               <div className="md:col-span-2">
