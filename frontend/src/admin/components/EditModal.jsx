@@ -5,8 +5,11 @@ import toast from "react-hot-toast";
 import { inputCls } from "./ui.jsx";
 import useAuthStore, { roleHelpers } from "../../context/authStore.js";
 
-function ContactsEditor({ contacts, onChange, hidePhone = false, hideEmail = false }) {
-  const update = (i, key, val) => onChange(contacts.map((c, idx) => idx === i ? { ...c, [key]: val } : c));
+function ContactsEditor({ contacts, onChange, hidePhone = false, hideEmail = false, errors = {}, onClearError }) {
+  const update = (i, key, val) => {
+    onChange(contacts.map((c, idx) => idx === i ? { ...c, [key]: val } : c));
+    onClearError?.(`contacts.${i}.${key}`);
+  };
   const add    = () => contacts.length < 4 && onChange([...contacts, { name: "", designation: "", contactNumber: "", email: "" }]);
   const remove = (i) => onChange(contacts.filter((_, idx) => idx !== i));
 
@@ -46,12 +49,15 @@ function ContactsEditor({ contacts, onChange, hidePhone = false, hideEmail = fal
             )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {visibleFields.map((f) => (
-              <div key={f.key} className="space-y-1">
-                <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">{f.label}</label>
-                <input type={f.type} value={c[f.key] || ""} onChange={(e) => update(i, f.key, e.target.value)} className={inputCls(false)} />
-              </div>
-            ))}
+            {visibleFields.map((f) => {
+              const hasErr = Boolean(errors?.[`contacts.${i}.${f.key}`]);
+              return (
+                <div key={f.key} className="space-y-1">
+                  <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">{f.label}</label>
+                  <input type={f.type} value={c[f.key] || ""} onChange={(e) => update(i, f.key, e.target.value)} className={inputCls(hasErr)} />
+                </div>
+              );
+            })}
           </div>
         </div>
       ))}
@@ -114,18 +120,80 @@ export default function EditModal({ isOpen, onClose, record, category, onSaved }
   const getVal = (key) => form[key] ?? "";
   const set = (key, val) => { setForm((p) => ({ ...p, [key]: val })); setErrors((p) => ({ ...p, [key]: "" })); };
 
+  const getTodayStr = () => new Date().toISOString().split("T")[0];
+  const getMaxFutureStr = () => {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() + 5);
+    return d.toISOString().split("T")[0];
+  };
+
   const validate = () => {
     const errs = {};
+    const todayStr = getTodayStr();
+    const maxFutureStr = getMaxFutureStr();
+    const hasLetter = (v) => /[a-zA-Z]/.test(String(v || ""));
+
     category.editFields.forEach((f) => {
       if (f.type === "section" || f.key === "contacts" || isHidden(f.key)) return;
-      if (f.required && (!getVal(f.key) || String(getVal(f.key)).trim() === "")) errs[f.key] = "Required";
+      const val = String(getVal(f.key)).trim();
+      if (f.required && !val) {
+        errs[f.key] = "Required";
+        return;
+      }
+      if (!val) return;
+      if (["centreName", "name", "onboardedBy", "city", "district", "state", "interaction.interactionBy", "interaction.interactedWith"].includes(f.key) && !hasLetter(val)) {
+        errs[f.key] = "Must contain letters";
+      } else if (f.key === "pincode" && !/^\d{6}$/.test(val)) {
+        errs[f.key] = "Pincode must be exactly 6 digits";
+      } else if (f.key === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
+        errs[f.key] = "Invalid email address";
+      } else if (f.key === "phone" && !/^(\+\d{1,3}[- ]?)?\d{10,15}$/.test(val)) {
+        errs[f.key] = "Invalid phone number (10-15 digits)";
+      } else if (f.key === "website" && val.toUpperCase() !== "NA" && !/^(https?:\/\/)?[^\s/$.?#]+\.[^\s]*$/i.test(val)) {
+        errs[f.key] = "Enter a valid website URL";
+      } else if (f.key === "interaction.interactionDate") {
+        if (val < "2000-01-01") errs[f.key] = "Cannot be before 2000-01-01";
+        else if (val > todayStr) errs[f.key] = "Cannot be a future date";
+      } else if (f.key === "follow_up_date" || f.key === "interaction.nextInteractionDate") {
+        if (val < todayStr) errs[f.key] = "Cannot be in the past";
+        else if (val > maxFutureStr) errs[f.key] = "Cannot be more than 5 years ahead";
+      }
     });
+
+    if (category.editFields.some((f) => f.key === "contacts")) {
+      const contacts = Array.isArray(form.contacts) ? form.contacts : [];
+      if (contacts.length === 0) {
+        errs.contacts = "At least one contact person is required.";
+      } else {
+        for (let i = 0; i < contacts.length; i++) {
+          const c = contacts[i] || {};
+          const badName = !hasLetter(c.name);
+          const badDesig = !hasLetter(c.designation);
+          if (badName) errs[`contacts.${i}.name`] = true;
+          if (badDesig) errs[`contacts.${i}.designation`] = true;
+          if ((badName || badDesig) && !errs.contacts) {
+            errs.contacts = `Contact #${i + 1}: Name and designation must contain letters.`;
+          }
+          const num = String(c.contactNumber || "").trim();
+          const digits = (num.match(/\d/g) || []).length;
+          if (!hidePhone && (!/^[+\d\s\-()]{7,20}$/.test(num) || digits < 7)) {
+            errs[`contacts.${i}.contactNumber`] = true;
+            if (!errs.contacts) errs.contacts = `Contact #${i + 1}: Enter a valid phone number (at least 7 digits).`;
+          }
+          if (!hideEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(c.email || "").trim())) {
+            errs[`contacts.${i}.email`] = true;
+            if (!errs.contacts) errs.contacts = `Contact #${i + 1}: Enter a valid email address.`;
+          }
+        }
+      }
+    }
+
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
 
   const handleSave = async () => {
-    if (!validate()) { toast.error("Please fill in all required fields."); return; }
+    if (!validate()) { toast.error(Object.values(errors)[0] || "Please fix the highlighted fields."); return; }
     setLoading(true);
     try {
       const payload = {};
@@ -158,7 +226,22 @@ export default function EditModal({ isOpen, onClose, record, category, onSaved }
 
   const renderInput = (f) => {
     if (f.key === "contacts")
-      return <ContactsEditor contacts={Array.isArray(form.contacts) ? form.contacts : []} onChange={(v) => set("contacts", v)} hidePhone={hidePhone} hideEmail={hideEmail} />;
+      return (
+        <ContactsEditor
+          contacts={Array.isArray(form.contacts) ? form.contacts : []}
+          onChange={(v) => set("contacts", v)}
+          hidePhone={hidePhone}
+          hideEmail={hideEmail}
+          errors={errors}
+          onClearError={(errKey) => setErrors((p) => {
+            if (!p[errKey] && !p.contacts) return p;
+            const next = { ...p };
+            delete next[errKey];
+            delete next.contacts;
+            return next;
+          })}
+        />
+      );
     if (f.type === "select")
       return (
         <select value={getVal(f.key)} onChange={(e) => set(f.key, e.target.value)} className={inputCls(!!errors[f.key]) + " appearance-none"}>
@@ -168,12 +251,18 @@ export default function EditModal({ isOpen, onClose, record, category, onSaved }
       );
     if (f.type === "textarea")
       return <textarea rows={2} value={getVal(f.key)} onChange={(e) => set(f.key, e.target.value)} className={inputCls(!!errors[f.key]) + " resize-none"} />;
-    return <input type={f.type} value={getVal(f.key)} onChange={(e) => set(f.key, e.target.value)} className={inputCls(!!errors[f.key]) + (f.type === "date" ? " [color-scheme:light]" : "")} />;
+    const dateMin = f.type === "date"
+      ? (f.key === "interaction.interactionDate" ? "2000-01-01" : getTodayStr())
+      : undefined;
+    const dateMax = f.type === "date"
+      ? (f.key === "interaction.interactionDate" ? getTodayStr() : getMaxFutureStr())
+      : undefined;
+    return <input type={f.type} value={getVal(f.key)} min={dateMin} max={dateMax} onChange={(e) => set(f.key, e.target.value)} className={inputCls(!!errors[f.key]) + (f.type === "date" ? " [color-scheme:light]" : "")} />;
   };
 
   const SECTION_BEFORE = {
-
-
+    "interaction.interactionBy":       { label: "Current Interaction", accent: "#059669" },
+    "interaction.nextInteractionDate": { label: "Next Interaction",    accent: "#7c3aed" },
     "onboardedBy":                     { label: "Onboarding Info",     accent: category.accent },
   };
 

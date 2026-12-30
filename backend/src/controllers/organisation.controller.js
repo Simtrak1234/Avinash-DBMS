@@ -1,7 +1,15 @@
 // controllers/organisation.controller.js
 import Volunteer from "../models/volunteer.model.js";
 import Organisation from "../models/organisation.model.js";
-import { asyncHandler, sendSuccess, sendError, validateInteractionDates } from "../utils/response.utils.js";
+import {
+  asyncHandler,
+  sendSuccess,
+  sendError,
+  str,
+  isValidWebsiteUrl,
+  validateInteractionDates,
+  validateFollowUpDate,
+} from "../utils/response.utils.js";
 import {
   getHiddenFields,
   stripHiddenFields,
@@ -58,6 +66,14 @@ export const createVolunteer = asyncHandler(async (req, res) => {
 
   if (!name || !phone || !email || !city || !district || !state || !area_of_interest)
     return sendError(res, 422, "Missing required fields: name, phone, email, city, district, state, area_of_interest.");
+
+  const followUpErr = validateFollowUpDate(follow_up_date);
+  if (followUpErr) return sendError(res, 422, followUpErr);
+
+  const cleanWebsite = str(website);
+  if (cleanWebsite && cleanWebsite.toUpperCase() !== "NA" && !isValidWebsiteUrl(cleanWebsite)) {
+    return sendError(res, 422, "Website must be a valid URL starting with http:// or https://");
+  }
 
   try {
     const volunteer = await Volunteer.create({
@@ -234,6 +250,20 @@ export const updateVolunteer = asyncHandler(async (req, res) => {
     if (hidden.includes(f)) return;
     updates[f] = req.body[f];
   });
+
+  const followUpErr = validateFollowUpDate(updates.follow_up_date);
+  if (followUpErr) return sendError(res, 422, followUpErr);
+
+  if (updates.website !== undefined) {
+    const cleanWeb = str(updates.website);
+    if (!cleanWeb || cleanWeb.toUpperCase() === "NA") {
+      updates.website = "NA";
+    } else if (!isValidWebsiteUrl(cleanWeb)) {
+      return sendError(res, 422, "Website must be a valid URL starting with http:// or https://");
+    } else {
+      updates.website = cleanWeb;
+    }
+  }
 
   try {
     const volunteer = await Volunteer.findByIdAndUpdate(

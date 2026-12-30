@@ -1,7 +1,16 @@
 // controllers/unifiedOrganisation.controller.js
+import validator    from "validator";
 import Volunteer    from "../models/volunteer.model.js";
 import Organisation from "../models/organisation.model.js";
-import { asyncHandler, sendSuccess, sendError, str } from "../utils/response.utils.js";
+import {
+  asyncHandler,
+  sendSuccess,
+  sendError,
+  str,
+  hasLetter,
+  isValidWebsiteUrl,
+  validateInteractionDates,
+} from "../utils/response.utils.js";
 import {
   getHiddenFields,
   stripHiddenFields,
@@ -146,8 +155,38 @@ export const createOrganisation = asyncHandler(async (req, res) => {
   }
 
   if (!Array.isArray(contacts) || contacts.length === 0 || !contacts.every((c) => c && typeof c === "object"))
-    return sendError(res, 422, "Contacts must be a non-empty list of objects.");
+    return sendError(res, 422, "Contacts must be a non-empty array of objects.");
 
+  for (let i = 0; i < contacts.length; i++) {
+    const rawEmail = str(contacts[i].email).toLowerCase();
+    if (!validator.isEmail(rawEmail)) {
+      return sendError(res, 422, `Invalid email address at contact #${i + 1}: ${contacts[i].email || "(empty)"}`);
+    }
+  }
+
+  if (!interaction || typeof interaction !== "object" || !VALID_MODES.includes(interaction.interactionMode)) {
+    return sendError(res, 422, `Interaction mode is required and must be one of: ${VALID_MODES.join(", ")}.`);
+  }
+
+  const dateErr = validateInteractionDates({
+    interactionDate:     interaction?.interactionDate,
+    nextInteractionDate: interaction?.nextInteractionDate,
+  });
+  if (dateErr) return sendError(res, 422, dateErr);
+
+  const cleanedPincode = String(pincode).trim().replace(/\.0+$/, "");
+  if (!/^\d{6}$/.test(cleanedPincode)) {
+    return sendError(res, 422, "Pincode must be exactly 6 digits.");
+  }
+
+  const rawWebsite = str(website);
+  let cleanWebsite = "";
+  if (rawWebsite && rawWebsite.toUpperCase() !== "NA") {
+    cleanWebsite = normaliseWebsite(rawWebsite);
+    if (!isValidWebsiteUrl(cleanWebsite)) {
+      return sendError(res, 422, "Please provide a valid website URL (e.g. https://example.com).");
+    }
+  }
   const contactEmails = contacts.map((c) => str(c.email).toLowerCase()).filter(Boolean);
   if (contactEmails.length !== new Set(contactEmails).size) {
     return sendError(res, 422, "Duplicate email addresses found in contacts. Each contact must have a unique email.");
@@ -167,7 +206,7 @@ export const createOrganisation = asyncHandler(async (req, res) => {
     }
   }
 
-  const normalisedPincode = normalisePincode(pincode);
+  const normalisedPincode = cleanedPincode;
 
   const duplicate = await Organisation.findOne({
     centreName: { $regex: `^${escapeRegex(centreName.trim())}$`, $options: "i" },
@@ -194,13 +233,13 @@ export const createOrganisation = asyncHandler(async (req, res) => {
 
   try {
     const organisation = await Organisation.create({
-      centreType:   cleanCentreType,
-      centreName:   cleanCentreName,
-      website:      normaliseWebsite(website),
-      address:      cleanAddress,
-      city:         cleanCity,
+      centreType:   str(centreType),
+      centreName:   str(centreName),
+      website:      cleanWebsite || undefined,
+      address:      str(address),
+      city:         str(city),
       district:     finalDistrict,
-      state:        cleanState,
+      state:        str(state),
       pincode:      normalisedPincode,
       contacts: contacts.map((c, i) => {
         if (!c || typeof c !== "object") throw new Error(`Invalid contact at index ${i}`);
@@ -208,7 +247,7 @@ export const createOrganisation = asyncHandler(async (req, res) => {
           name:          str(c.name),
           designation:   str(c.designation),
           contactNumber: str(c.contactNumber),
-          email:         normaliseEmail(c.email, cleanCentreName),
+          email:         str(c.email).toLowerCase(),
         };
       }),
       interactions: [buildInteractionFromBody(interaction)],
@@ -516,6 +555,9 @@ export const addInteraction = asyncHandler(async (req, res) => {
 
   if (!VALID_MODES.includes(interactionMode))
     return sendError(res, 422, `Invalid interactionMode. Must be one of: ${VALID_MODES.join(", ")}.`);
+
+  if (!hasLetter(interactionBy) || !hasLetter(interactedWith))
+    return sendError(res, 422, "Interaction by and Interacted with must contain letters.");
 
   const dateErr = validateInteractionDates({
     interactionDate:     req.body.interactionDate,
@@ -839,6 +881,7 @@ export const updateOrganisation = asyncHandler(async (req, res) => {
     "centreType", "centreName", "website", "address",
     "city", "district", "state", "pincode",
     "contacts", "onboardedBy", "ninAin", "status",
+    "interaction",
   ];
 
   const updates = {};
@@ -846,13 +889,49 @@ export const updateOrganisation = asyncHandler(async (req, res) => {
     if (req.body[f] !== undefined) updates[f] = req.body[f];
   });
 
-  if (updates.pincode) updates.pincode = normalisePincode(updates.pincode);
-  if (updates.website) updates.website = normaliseWebsite(updates.website);
+  if (updates.pincode !== undefined) {
+    const cleanedPin = String(updates.pincode).trim().replace(/\.0+$/, "");
+    if (!/^\d{6}$/.test(cleanedPin)) {
+      return sendError(res, 422, "Pincode must be exactly 6 digits.");
+    }
+    updates.pincode = cleanedPin;
+  }
+  if (updates.website !== undefined) {
+    const rawWeb = str(updates.website);
+    if (!rawWeb || rawWeb.toUpperCase() === "NA") {
+      updates.website = "";
+    } else {
+      const normWeb = normaliseWebsite(rawWeb);
+      if (!isValidWebsiteUrl(normWeb)) {
+        return sendError(res, 422, "Please provide a valid website URL (e.g. https://example.com).");
+      }
+      updates.website = normWeb;
+    }
+  }
   if (updates.status)  updates.status  = normaliseDataStatus(updates.status);
+
+  const hidden = getHiddenFields(req);
 
   if (updates.contacts !== undefined) {
     if (!Array.isArray(updates.contacts) || !updates.contacts.every((c) => c && typeof c === "object")) {
-      return sendError(res, 422, "Contacts must be a list of objects.");
+      return sendError(res, 422, "Contacts must be an array of objects.");
+    }
+    if (hidden.includes("email") || hidden.includes("phone")) {
+      updates.contacts = updates.contacts.map((c) => {
+        const old = c._id && existing.contacts?.id ? existing.contacts.id(c._id) : null;
+        if (!old) return c;
+        return {
+          ...c,
+          email:         hidden.includes("email") ? old.email         : c.email,
+          contactNumber: hidden.includes("phone") ? old.contactNumber : c.contactNumber,
+        };
+      });
+    }
+    for (let i = 0; i < updates.contacts.length; i++) {
+      const rawEmail = str(updates.contacts[i].email).toLowerCase();
+      if (!validator.isEmail(rawEmail)) {
+        return sendError(res, 422, `Invalid email address at contact #${i + 1}: ${updates.contacts[i].email || "(empty)"}`);
+      }
     }
     const contactEmails = updates.contacts
       .map((c) => str(c.email).toLowerCase())
@@ -863,6 +942,31 @@ export const updateOrganisation = asyncHandler(async (req, res) => {
   }
 
   const mongoUpdate = { $set: {} };
+
+  if (updates.interaction) {
+    const inter = updates.interaction;
+    if (typeof inter !== "object") {
+      return sendError(res, 422, "Invalid interaction payload.");
+    }
+    if (inter.interactionBy !== undefined && !hasLetter(inter.interactionBy)) {
+      return sendError(res, 422, "Interaction by must contain letters.");
+    }
+    if (inter.interactedWith !== undefined && !hasLetter(inter.interactedWith)) {
+      return sendError(res, 422, "Interacted with must contain letters.");
+    }
+    if (inter.interactionMode && !VALID_MODES.includes(inter.interactionMode)) {
+      return sendError(res, 422, `Invalid interactionMode. Must be one of: ${VALID_MODES.join(", ")}.`);
+    }
+    const interDateErr = validateInteractionDates({
+      interactionDate:     inter.interactionDate,
+      nextInteractionDate: inter.nextInteractionDate,
+    });
+    if (interDateErr) return sendError(res, 422, interDateErr);
+
+    mongoUpdate.$push = { interactions: buildInteractionFromBody(inter) };
+    delete updates.interaction;
+  }
+
   Object.entries(updates).forEach(([k, v]) => { mongoUpdate.$set[k] = v; });
   if (Object.keys(mongoUpdate.$set).length === 0) delete mongoUpdate.$set;
 

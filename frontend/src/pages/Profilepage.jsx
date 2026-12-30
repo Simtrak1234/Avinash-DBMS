@@ -1,6 +1,7 @@
 // pages/ProfilePage.jsx
 import { useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
+import toast from "react-hot-toast";
 import Navbar from "../components/Navbar";
 import useAuthStore from "../context/authStore";
 
@@ -34,16 +35,40 @@ export default function ProfilePage() {
   const handleImageChange = (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("Profile image must be under 5MB.");
+      return;
+    }
     setImageFile(file);
     setPreview(URL.createObjectURL(file));
   };
 
   const handleUpdate = async (e) => {
     e.preventDefault();
+    const cleanName  = form.fullName.trim();
+    const cleanPhone = form.phone.trim();
+    const cleanNin   = form.ninAinNumber.trim();
+    if (cleanName.length < 3 || cleanName.length > 50) {
+      toast.error("Full name must be between 3 and 50 characters.");
+      return;
+    }
+    if (!/[a-zA-Z]/.test(cleanName) || /[<>]/.test(cleanName)) {
+      toast.error("Full name must contain letters and cannot contain < or >.");
+      return;
+    }
+    if (!/^(\+\d{1,3}[- ]?)?\d{10,15}$/.test(cleanPhone)) {
+      toast.error("Please provide a valid phone number (10-15 digits).");
+      return;
+    }
+    if (cleanNin.length < 2) {
+      toast.error("NIN / AIN number must be at least 2 characters.");
+      return;
+    }
+
     const fd = new FormData();
-    if (form.fullName     !== user.fullName)     fd.append("fullName",     form.fullName);
-    if (form.phone        !== user.phone)        fd.append("phone",        form.phone);
-    if (form.ninAinNumber !== user.ninAinNumber) fd.append("ninAinNumber", form.ninAinNumber);
+    if (cleanName  !== user.fullName)     fd.append("fullName",     cleanName);
+    if (cleanPhone !== user.phone)        fd.append("phone",        cleanPhone);
+    if (cleanNin   !== user.ninAinNumber) fd.append("ninAinNumber", cleanNin);
     if (imageFile) fd.append("profileImage", imageFile);
     const result = await updateProfile(fd);
     if (result.success) {
