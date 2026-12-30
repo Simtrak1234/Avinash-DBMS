@@ -910,11 +910,12 @@ export const updateOrganisation = asyncHandler(async (req, res) => {
   }
   if (updates.status)  updates.status  = normaliseDataStatus(updates.status);
 
+  const hidden = getHiddenFields(req);
+
   if (updates.contacts !== undefined) {
     if (!Array.isArray(updates.contacts) || !updates.contacts.every((c) => c && typeof c === "object")) {
       return sendError(res, 422, "Contacts must be an array of objects.");
     }
-    const hidden = getHiddenFields(req);
     if (hidden.includes("email") || hidden.includes("phone")) {
       updates.contacts = updates.contacts.map((c) => {
         const old = c._id && existing.contacts?.id ? existing.contacts.id(c._id) : null;
