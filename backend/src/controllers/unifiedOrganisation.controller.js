@@ -1,7 +1,7 @@
 // controllers/unifiedOrganisation.controller.js
 import Volunteer    from "../models/volunteer.model.js";
 import Organisation from "../models/organisation.model.js";
-import { asyncHandler, sendSuccess, sendError } from "../utils/response.utils.js";
+import { asyncHandler, sendSuccess, sendError, str } from "../utils/response.utils.js";
 import {
   getHiddenFields,
   stripHiddenFields,
@@ -127,9 +127,17 @@ export const createOrganisation = asyncHandler(async (req, res) => {
     contacts, onboardedBy, ninAin, interaction,
   } = req.body;
 
+  const cleanCentreType  = str(centreType);
+  const cleanCentreName  = str(centreName);
+  const cleanAddress     = str(address);
+  const cleanCity        = str(city);
+  const cleanDistrict    = str(district);
+  const cleanState       = str(state);
+  const cleanOnboardedBy = str(onboardedBy);
+
   if (
-    !centreType || !centreName || !address || !city ||
-    !district   || !state     || !pincode || !contacts || !onboardedBy || !interaction
+    !cleanCentreType || !cleanCentreName || !cleanAddress || !cleanCity ||
+    !cleanDistrict   || !cleanState      || !pincode      || !contacts || !cleanOnboardedBy || !interaction
   ) {
     return sendError(
       res, 422,
@@ -137,10 +145,10 @@ export const createOrganisation = asyncHandler(async (req, res) => {
     );
   }
 
-  if (!Array.isArray(contacts) || contacts.length === 0)
-    return sendError(res, 422, "Contacts must be a non-empty array.");
+  if (!Array.isArray(contacts) || contacts.length === 0 || !contacts.every((c) => c && typeof c === "object"))
+    return sendError(res, 422, "Contacts must be a non-empty list of objects.");
 
-  const contactEmails = contacts.map((c) => (c.email || "").toLowerCase().trim()).filter(Boolean);
+  const contactEmails = contacts.map((c) => str(c.email).toLowerCase()).filter(Boolean);
   if (contactEmails.length !== new Set(contactEmails).size) {
     return sendError(res, 422, "Duplicate email addresses found in contacts. Each contact must have a unique email.");
   }
@@ -186,26 +194,26 @@ export const createOrganisation = asyncHandler(async (req, res) => {
 
   try {
     const organisation = await Organisation.create({
-      centreType:   centreType.trim(),
-      centreName:   centreName.trim(),
+      centreType:   cleanCentreType,
+      centreName:   cleanCentreName,
       website:      normaliseWebsite(website),
-      address:      address.trim(),
-      city:         city.trim(),
+      address:      cleanAddress,
+      city:         cleanCity,
       district:     finalDistrict,
-      state:        state.trim(),
+      state:        cleanState,
       pincode:      normalisedPincode,
       contacts: contacts.map((c, i) => {
         if (!c || typeof c !== "object") throw new Error(`Invalid contact at index ${i}`);
         return {
-          name:          String(c.name          || "").trim(),
-          designation:   String(c.designation   || "").trim(),
-          contactNumber: String(c.contactNumber || "").trim(),
-          email:         normaliseEmail(c.email, centreName),
+          name:          str(c.name),
+          designation:   str(c.designation),
+          contactNumber: str(c.contactNumber),
+          email:         normaliseEmail(c.email, cleanCentreName),
         };
       }),
       interactions: [buildInteractionFromBody(interaction)],
-      onboardedBy:  String(onboardedBy).trim(),
-      ninAin:       ninAin?.trim() || undefined,
+      onboardedBy:  cleanOnboardedBy,
+      ninAin:       str(ninAin) || undefined,
       registeredBy: req.user._id,
       status:       normaliseDataStatus(req.body.status),
     });
@@ -830,9 +838,12 @@ export const updateOrganisation = asyncHandler(async (req, res) => {
   if (updates.website) updates.website = normaliseWebsite(updates.website);
   if (updates.status)  updates.status  = normaliseDataStatus(updates.status);
 
-  if (updates.contacts) {
+  if (updates.contacts !== undefined) {
+    if (!Array.isArray(updates.contacts) || !updates.contacts.every((c) => c && typeof c === "object")) {
+      return sendError(res, 422, "Contacts must be a list of objects.");
+    }
     const contactEmails = updates.contacts
-      .map((c) => (c.email || "").toLowerCase().trim())
+      .map((c) => str(c.email).toLowerCase())
       .filter(Boolean);
     if (contactEmails.length !== new Set(contactEmails).size) {
       return sendError(res, 422, "Duplicate email addresses found in contacts.");
