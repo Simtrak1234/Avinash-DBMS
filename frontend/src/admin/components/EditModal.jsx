@@ -135,7 +135,7 @@ export default function EditModal({ isOpen, onClose, record, category, onSaved }
         return;
       }
       if (!val) return;
-      if (["centreName", "name", "onboardedBy", "city", "district", "state"].includes(f.key) && !hasLetter(val)) {
+      if (["centreName", "name", "onboardedBy", "city", "district", "state", "interaction.interactionBy", "interaction.interactedWith"].includes(f.key) && !hasLetter(val)) {
         errs[f.key] = "Must contain letters";
       } else if (f.key === "pincode" && !/^\d{6}$/.test(val)) {
         errs[f.key] = "Pincode must be exactly 6 digits";
@@ -145,7 +145,10 @@ export default function EditModal({ isOpen, onClose, record, category, onSaved }
         errs[f.key] = "Invalid phone number (10-15 digits)";
       } else if (f.key === "website" && val.toUpperCase() !== "NA" && !/^(https?:\/\/)?[^\s/$.?#]+\.[^\s]*$/i.test(val)) {
         errs[f.key] = "Enter a valid website URL";
-      } else if (f.key === "follow_up_date") {
+      } else if (f.key === "interaction.interactionDate") {
+        if (val < "2000-01-01") errs[f.key] = "Cannot be before 2000-01-01";
+        else if (val > todayStr) errs[f.key] = "Cannot be a future date";
+      } else if (f.key === "follow_up_date" || f.key === "interaction.nextInteractionDate") {
         if (val < todayStr) errs[f.key] = "Cannot be in the past";
         else if (val > maxFutureStr) errs[f.key] = "Cannot be more than 5 years ahead";
       }
@@ -224,12 +227,18 @@ export default function EditModal({ isOpen, onClose, record, category, onSaved }
       );
     if (f.type === "textarea")
       return <textarea rows={2} value={getVal(f.key)} onChange={(e) => set(f.key, e.target.value)} className={inputCls(!!errors[f.key]) + " resize-none"} />;
-    return <input type={f.type} value={getVal(f.key)} min={f.type === "date" ? getTodayStr() : undefined} max={f.type === "date" ? getMaxFutureStr() : undefined} onChange={(e) => set(f.key, e.target.value)} className={inputCls(!!errors[f.key]) + (f.type === "date" ? " [color-scheme:light]" : "")} />;
+    const dateMin = f.type === "date"
+      ? (f.key === "interaction.interactionDate" ? "2000-01-01" : getTodayStr())
+      : undefined;
+    const dateMax = f.type === "date"
+      ? (f.key === "interaction.interactionDate" ? getTodayStr() : getMaxFutureStr())
+      : undefined;
+    return <input type={f.type} value={getVal(f.key)} min={dateMin} max={dateMax} onChange={(e) => set(f.key, e.target.value)} className={inputCls(!!errors[f.key]) + (f.type === "date" ? " [color-scheme:light]" : "")} />;
   };
 
   const SECTION_BEFORE = {
-
-
+    "interaction.interactionBy":       { label: "Current Interaction", accent: "#059669" },
+    "interaction.nextInteractionDate": { label: "Next Interaction",    accent: "#7c3aed" },
     "onboardedBy":                     { label: "Onboarding Info",     accent: category.accent },
   };
 

@@ -881,6 +881,7 @@ export const updateOrganisation = asyncHandler(async (req, res) => {
     "centreType", "centreName", "website", "address",
     "city", "district", "state", "pincode",
     "contacts", "onboardedBy", "ninAin", "status",
+    "interaction",
   ];
 
   const updates = {};
@@ -940,6 +941,31 @@ export const updateOrganisation = asyncHandler(async (req, res) => {
   }
 
   const mongoUpdate = { $set: {} };
+
+  if (updates.interaction) {
+    const inter = updates.interaction;
+    if (typeof inter !== "object") {
+      return sendError(res, 422, "Invalid interaction payload.");
+    }
+    if (inter.interactionBy !== undefined && !hasLetter(inter.interactionBy)) {
+      return sendError(res, 422, "Interaction by must contain letters.");
+    }
+    if (inter.interactedWith !== undefined && !hasLetter(inter.interactedWith)) {
+      return sendError(res, 422, "Interacted with must contain letters.");
+    }
+    if (inter.interactionMode && !VALID_MODES.includes(inter.interactionMode)) {
+      return sendError(res, 422, `Invalid interactionMode. Must be one of: ${VALID_MODES.join(", ")}.`);
+    }
+    const interDateErr = validateInteractionDates({
+      interactionDate:     inter.interactionDate,
+      nextInteractionDate: inter.nextInteractionDate,
+    });
+    if (interDateErr) return sendError(res, 422, interDateErr);
+
+    mongoUpdate.$push = { interactions: buildInteractionFromBody(inter) };
+    delete updates.interaction;
+  }
+
   Object.entries(updates).forEach(([k, v]) => { mongoUpdate.$set[k] = v; });
   if (Object.keys(mongoUpdate.$set).length === 0) delete mongoUpdate.$set;
 
