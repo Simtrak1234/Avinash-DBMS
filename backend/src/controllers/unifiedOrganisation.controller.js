@@ -512,15 +512,6 @@ export const addInteraction = asyncHandler(async (req, res) => {
   if (req.user.role === "data_entry" && !verifyOwnRecord(org, req.user._id))
     return sendError(res, 403, "You can only edit records you created.");
 
-  // Clear nextInteractionDate + nextNotes from every existing interaction in-memory.
-  // MongoDB rejects $push and $unset on the same path ("interactions" vs "interactions.N.x")
-  // in a single update, so we mutate the doc in memory and call save() once — atomic
-  // at the document level with no path conflict.
-  org.interactions.forEach((entry) => {
-    if (entry.nextInteractionDate) entry.nextInteractionDate = undefined;
-    if (entry.nextNotes)           entry.nextNotes           = undefined;
-  });
-
   org.interactions.push(buildInteractionFromBody(req.body));
   org.markModified("interactions");
 
