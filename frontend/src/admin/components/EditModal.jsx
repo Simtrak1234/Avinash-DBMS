@@ -5,8 +5,11 @@ import toast from "react-hot-toast";
 import { inputCls } from "./ui.jsx";
 import useAuthStore, { roleHelpers } from "../../context/authStore.js";
 
-function ContactsEditor({ contacts, onChange, hidePhone = false, hideEmail = false }) {
-  const update = (i, key, val) => onChange(contacts.map((c, idx) => idx === i ? { ...c, [key]: val } : c));
+function ContactsEditor({ contacts, onChange, hidePhone = false, hideEmail = false, errors = {}, onClearError }) {
+  const update = (i, key, val) => {
+    onChange(contacts.map((c, idx) => idx === i ? { ...c, [key]: val } : c));
+    onClearError?.(`contacts.${i}.${key}`);
+  };
   const add    = () => contacts.length < 4 && onChange([...contacts, { name: "", designation: "", contactNumber: "", email: "" }]);
   const remove = (i) => onChange(contacts.filter((_, idx) => idx !== i));
 
@@ -46,12 +49,15 @@ function ContactsEditor({ contacts, onChange, hidePhone = false, hideEmail = fal
             )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {visibleFields.map((f) => (
-              <div key={f.key} className="space-y-1">
-                <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">{f.label}</label>
-                <input type={f.type} value={c[f.key] || ""} onChange={(e) => update(i, f.key, e.target.value)} className={inputCls(false)} />
-              </div>
-            ))}
+            {visibleFields.map((f) => {
+              const hasErr = Boolean(errors?.[`contacts.${i}.${f.key}`]);
+              return (
+                <div key={f.key} className="space-y-1">
+                  <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">{f.label}</label>
+                  <input type={f.type} value={c[f.key] || ""} onChange={(e) => update(i, f.key, e.target.value)} className={inputCls(hasErr)} />
+                </div>
+              );
+            })}
           </div>
         </div>
       ))}
@@ -161,19 +167,22 @@ export default function EditModal({ isOpen, onClose, record, category, onSaved }
       } else {
         for (let i = 0; i < contacts.length; i++) {
           const c = contacts[i] || {};
-          if (!hasLetter(c.name) || !hasLetter(c.designation)) {
+          const badName = !hasLetter(c.name);
+          const badDesig = !hasLetter(c.designation);
+          if (badName) errs[`contacts.${i}.name`] = true;
+          if (badDesig) errs[`contacts.${i}.designation`] = true;
+          if ((badName || badDesig) && !errs.contacts) {
             errs.contacts = `Contact #${i + 1}: Name and designation must contain letters.`;
-            break;
           }
           const num = String(c.contactNumber || "").trim();
           const digits = (num.match(/\d/g) || []).length;
           if (!hidePhone && (!/^[+\d\s\-()]{7,20}$/.test(num) || digits < 7)) {
-            errs.contacts = `Contact #${i + 1}: Enter a valid phone number (at least 7 digits).`;
-            break;
+            errs[`contacts.${i}.contactNumber`] = true;
+            if (!errs.contacts) errs.contacts = `Contact #${i + 1}: Enter a valid phone number (at least 7 digits).`;
           }
           if (!hideEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(c.email || "").trim())) {
-            errs.contacts = `Contact #${i + 1}: Enter a valid email address.`;
-            break;
+            errs[`contacts.${i}.email`] = true;
+            if (!errs.contacts) errs.contacts = `Contact #${i + 1}: Enter a valid email address.`;
           }
         }
       }
@@ -217,7 +226,22 @@ export default function EditModal({ isOpen, onClose, record, category, onSaved }
 
   const renderInput = (f) => {
     if (f.key === "contacts")
-      return <ContactsEditor contacts={Array.isArray(form.contacts) ? form.contacts : []} onChange={(v) => set("contacts", v)} hidePhone={hidePhone} hideEmail={hideEmail} />;
+      return (
+        <ContactsEditor
+          contacts={Array.isArray(form.contacts) ? form.contacts : []}
+          onChange={(v) => set("contacts", v)}
+          hidePhone={hidePhone}
+          hideEmail={hideEmail}
+          errors={errors}
+          onClearError={(errKey) => setErrors((p) => {
+            if (!p[errKey] && !p.contacts) return p;
+            const next = { ...p };
+            delete next[errKey];
+            delete next.contacts;
+            return next;
+          })}
+        />
+      );
     if (f.type === "select")
       return (
         <select value={getVal(f.key)} onChange={(e) => set(f.key, e.target.value)} className={inputCls(!!errors[f.key]) + " appearance-none"}>
